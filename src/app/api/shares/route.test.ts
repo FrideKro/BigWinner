@@ -25,7 +25,6 @@ const adminUser = {
   role: 'ADMIN' as const,
   avatarColor: 'amber',
   isActive: true,
-  bindToken: 'bind-token',
   deviceToken: 't'.repeat(64),
 };
 

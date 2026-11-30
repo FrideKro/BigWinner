@@ -31,7 +31,6 @@ const adminUser = {
   role: 'ADMIN' as const,
   avatarColor: 'amber',
   isActive: true,
-  bindToken: 'secret-bind',
   deviceToken: 't'.repeat(64),
   needsExtend: true,
 };
@@ -43,11 +42,10 @@ describe('GET /api/bootstrap', () => {
     mocks.listPlayers.mockResolvedValue([]);
     mocks.getSystemSettings.mockResolvedValue({
       defaultRoomFee: 100,
-      passwordLoginEnabled: false,
     });
   });
 
-  it('不下发明文 deviceToken 与 bindToken，needsExtend=true 时顺延 HttpOnly Cookie', async () => {
+  it('不下发明文 deviceToken，needsExtend=true 时顺延 HttpOnly Cookie', async () => {
     const res = await GET(new NextRequest('http://localhost/api/bootstrap'), {
       params: Promise.resolve({}),
     });
@@ -59,7 +57,7 @@ describe('GET /api/bootstrap', () => {
     expect(body.user.bindToken).toBeUndefined();
     expect(body.user.nickname).toBe('管理员');
     expect(body.defaultRoomFee).toBe(100);
-    expect(body.passwordLoginEnabled).toBe(false);
+    expect(body.passwordLoginEnabled).toBeUndefined();
     expect(mocks.setDeviceCookie).toHaveBeenCalledWith(res, adminUser.deviceToken);
   });
 

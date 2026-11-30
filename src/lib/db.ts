@@ -218,12 +218,12 @@ async function runInitialization(): Promise<void> {
       [String(Number.isNaN(defaultRoomFee) ? 100 : defaultRoomFee)],
     );
 
-    // 初始化玩家密码登录开关（默认关闭：普通玩家只能通过管理员分享的免登链接访问）
-    await client.query(
-      `INSERT INTO system_settings (key, value)
-       VALUES ('password_login_enabled', 'false')
-       ON CONFLICT (key) DO NOTHING`,
-    );
+    // 清理已下线功能残留：非管理员历史设备会话与玩家密码登录开关
+    await client.query(`
+      DELETE FROM user_devices
+      WHERE user_id IN (SELECT id FROM users WHERE role <> 'ADMIN');
+      DELETE FROM system_settings WHERE key = 'password_login_enabled';
+    `);
 
     // HTTPS 部署需显式开启 Cookie Secure 标志，否则会话 Cookie 可经明文链路传输；
     // 纯 HTTP 内网部署可忽略此提醒
@@ -245,7 +245,6 @@ async function runInitialization(): Promise<void> {
         );
       }
       const passwordHash = await bcrypt.hash(adminPassword, 10);
-      const bindToken = generateToken(24);
 
       // ON CONFLICT (username) 只覆盖大小写完全一致的冲突；若存在仅大小写不同的同名账号，
       // INSERT 会命中 LOWER(username) 唯一索引抛 23505，回滚整个启动事务且每次重试均失败
@@ -260,23 +259,12 @@ async function runInitialization(): Promise<void> {
         );
       } else {
         await client.query(
-          `INSERT INTO users (username, nickname, password_hash, role, avatar_color, is_active, bind_token)
-           VALUES ($1, $2, $3, 'ADMIN', 'amber', TRUE, $4)
+          `INSERT INTO users (username, nickname, password_hash, role, avatar_color, is_active)
+           VALUES ($1, $2, $3, 'ADMIN', 'amber', TRUE)
            ON CONFLICT (username) DO UPDATE SET role = 'ADMIN'`,
-          [adminUsername, adminNickname, passwordHash, bindToken],
+          [adminUsername, adminNickname, passwordHash],
         );
       }
-    }
-
-    // 为没有 bind_token 的历史用户补齐 bind_token
-    const missingTokenUsers = await client.query<{ id: number }>(
-      `SELECT id FROM users WHERE bind_token IS NULL`,
-    );
-    for (const row of missingTokenUsers.rows) {
-      await client.query(`UPDATE users SET bind_token = $1 WHERE id = $2`, [
-        generateToken(24),
-        row.id,
-      ]);
     }
 
     // 过期分享链接对管理列表与访客入口均已失效，启动时幂等清理防表缓慢膨胀
@@ -306,9 +294,9 @@ async function runInitialization(): Promise<void> {
         );
         if (existingRes.rowCount === 0) {
           await client.query(
-            `INSERT INTO users (username, nickname, password_hash, role, avatar_color, is_active, bind_token)
-             VALUES ($1, $2, $3, 'ADMIN', 'amber', TRUE, $4)`,
-            [devUsername, '开发调试', devHash, generateToken(24)],
+            `INSERT INTO users (username, nickname, password_hash, role, avatar_color, is_active)
+             VALUES ($1, $2, $3, 'ADMIN', 'amber', TRUE)`,
+            [devUsername, '开发调试', devHash],
           );
           console.warn(`🔧 开发调试管理员已创建：${devUsername}（仅非生产环境生效）`);
         } else if (existingRes.rows[0].role === 'ADMIN') {

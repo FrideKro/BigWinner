@@ -26,7 +26,7 @@ describe('GET /api/users/[id]/avatar', () => {
   });
 
   it('返回头像 data URL 与版本号，版本不匹配时走默认禁缓存头', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'PLAYER' });
+    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'ADMIN' });
     mocks.query.mockResolvedValue({
       rows: [{ avatar_image: 'data:image/jpeg;base64,QQ==', avatar_version: 3 }],
       rowCount: 1,
@@ -41,7 +41,7 @@ describe('GET /api/users/[id]/avatar', () => {
   });
 
   it('查询参数 v 与数据库 avatar_version 一致时返回长效不可变缓存头', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'PLAYER' });
+    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'ADMIN' });
     mocks.query.mockResolvedValue({
       rows: [{ avatar_image: 'data:image/jpeg;base64,QQ==', avatar_version: 3 }],
       rowCount: 1,
@@ -54,7 +54,7 @@ describe('GET /api/users/[id]/avatar', () => {
   });
 
   it('未设置头像返回 avatar null（客户端负缓存）', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'PLAYER' });
+    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'ADMIN' });
     mocks.query.mockResolvedValue({
       rows: [{ avatar_image: null, avatar_version: 0 }],
       rowCount: 1,
@@ -67,7 +67,7 @@ describe('GET /api/users/[id]/avatar', () => {
   });
 
   it('玩家不存在返回 404', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'PLAYER' });
+    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'ADMIN' });
     mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
 
     const res = await callGet(999);
@@ -77,7 +77,7 @@ describe('GET /api/users/[id]/avatar', () => {
   });
 
   it('无效玩家 ID 返回 400，不查库', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'PLAYER' });
+    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'ADMIN' });
 
     const res = await callGet(-1);
 

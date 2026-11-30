@@ -30,7 +30,6 @@ function activeUserRow(needsExtend = true) {
         role: 'ADMIN',
         avatar_color: 'red',
         is_active: true,
-        bind_token: 'bind-token',
         device_token: TOKEN_HASH,
         needs_extend: needsExtend,
       },
@@ -110,13 +109,14 @@ describe('verifyAndExtendDeviceToken', () => {
     expect(mocks.query).toHaveBeenCalledTimes(1);
   });
 
-  it('停用玩家（is_active 过滤后无行）返回 null，且不触发续期写入', async () => {
+  it('停用或非管理员（SQL 过滤后无行）返回 null，且不触发续期写入', async () => {
     mocks.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
 
     const user = await verifyAndExtendDeviceToken(PLAIN_TOKEN);
 
     expect(user).toBeNull();
     expect(mocks.query).toHaveBeenCalledTimes(1);
+    expect(mocks.query.mock.calls[0][0]).toContain("u.role = 'ADMIN'");
   });
 
   it('过期设备（expires_at 判定后无行）返回 null', async () => {

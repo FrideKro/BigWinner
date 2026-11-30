@@ -152,17 +152,15 @@ export default function HomePage() {
           </div>
         </div>
 
-        {user?.role === 'ADMIN' && (
-          <button
-            onClick={() => setShareModalOpen(true)}
-            disabled={!summary}
-            aria-label="打开分享战报弹窗"
-            className="flex shrink-0 items-center gap-1 px-3 py-2 rounded-full bg-[#07C160] text-sm font-medium text-white shadow-sm active:scale-95 transition disabled:opacity-50"
-          >
-            <Share2 size={14} />
-            <span>分享战报</span>
-          </button>
-        )}
+        <button
+          onClick={() => setShareModalOpen(true)}
+          disabled={!summary}
+          aria-label="打开分享战报弹窗"
+          className="flex shrink-0 items-center gap-1 px-3 py-2 rounded-full bg-[#07C160] text-sm font-medium text-white shadow-sm active:scale-95 transition disabled:opacity-50"
+        >
+          <Share2 size={14} />
+          <span>分享战报</span>
+        </button>
       </div>
 
       {/* 时间周期筛选器 */}
@@ -269,14 +267,12 @@ export default function HomePage() {
             {leaderboard.length === 0 ? (
               <div className="h-36 rounded-2xl bg-white border border-dashed border-slate-200 flex flex-col items-center justify-center text-slate-500 text-sm md:col-span-2">
                 <span>暂无战绩记录</span>
-                {user?.role === 'ADMIN' && (
-                  <button
-                    onClick={openGameEditor}
-                    className="mt-2 min-h-9 text-amber-600 font-medium underline"
-                  >
-                    点此记第一局
-                  </button>
-                )}
+                <button
+                  onClick={openGameEditor}
+                  className="mt-2 min-h-9 text-amber-600 font-medium underline"
+                >
+                  点此记第一局
+                </button>
               </div>
             ) : (
               leaderboard.map((player) => {
@@ -365,7 +361,7 @@ export default function HomePage() {
         </>
       )}
 
-      {shareModalOpen && user?.role === 'ADMIN' && (
+      {shareModalOpen && (
         <ShareModal open={shareModalOpen} onClose={() => setShareModalOpen(false)} />
       )}
     </div>

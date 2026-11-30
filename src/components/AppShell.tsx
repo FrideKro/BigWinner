@@ -48,12 +48,10 @@ export interface PlayerListItem {
   nickname: string;
   avatarColor: string;
   isActive: boolean;
-  /** 头像版本号：设置/清除头像时 +1，客户端据此判断本地缓存是否失效 */
+  /** 头像版本号：设置/清除头像时 +1，客户端据此判断本地缓存头像是否失效 */
   avatarVersion?: number;
-  // 仅管理员返回
   username?: string;
   role?: UserRole;
-  bindToken?: string | null;
   deviceCount?: number;
   createdAt?: string;
 }
@@ -62,7 +60,6 @@ interface BootstrapPayload {
   user: CurrentUser;
   players: PlayerListItem[];
   defaultRoomFee: number;
-  passwordLoginEnabled: boolean;
 }
 
 interface AppContextValue {
@@ -77,8 +74,6 @@ interface AppContextValue {
   /** 按 userId 解析自定义头像图片（未设置返回 null） */
   getAvatarImage: (userId: number) => string | null;
   defaultRoomFee: number;
-  /** 普通玩家是否允许账号密码登录（管理员始终可登录） */
-  passwordLoginEnabled: boolean;
   /** 时间周期筛选（总榜/流水/看板共享，会话内记忆：切页与刷新均保持） */
   periodFilter: PeriodFilterValue;
   setPeriodFilter: (value: PeriodFilterValue) => void;
@@ -95,7 +90,6 @@ const AppContext = createContext<AppContextValue>({
   players: [],
   getAvatarImage: () => null,
   defaultRoomFee: 100,
-  passwordLoginEnabled: false,
   periodFilter: { kind: 'all' },
   setPeriodFilter: () => {},
   showToast: () => {},
@@ -105,7 +99,6 @@ export function useApp() {
   return useContext(AppContext);
 }
 
-const LS_DEVICE_TOKEN = 'bw_device_token';
 const SESSION_EXPIRED_KEY = 'bw_session_expired';
 const AVATAR_BATCH_SIZE = 50;
 
@@ -149,12 +142,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [gameSavedVersion, setGameSavedVersion] = useState(0);
   const [players, setPlayers] = useState<PlayerListItem[]>([]);
   const [defaultRoomFee, setDefaultRoomFee] = useState(100);
-  const [passwordLoginEnabled, setPasswordLoginEnabled] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 公开页：登录页、微信免登绑定页、免登录分享页（/s/{code}）
-  const isPublicPage = pathname === '/login' || pathname === '/bind' || pathname.startsWith('/s/');
+  // 公开页：管理员登录页、免登录分享页（/s/{code}）
+  const isPublicPage = pathname === '/login' || pathname.startsWith('/s/');
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -173,20 +165,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setUser(data.user);
     setPlayers(data.players || []);
     setDefaultRoomFee(data.defaultRoomFee ?? 100);
-    setPasswordLoginEnabled(Boolean(data.passwordLoginEnabled));
-    // 管理员会话仅走 HttpOnly Cookie，清理可能残留的本地 Token
-    if (data.user.role === 'ADMIN') {
-      try {
-        localStorage.removeItem(LS_DEVICE_TOKEN);
-      } catch {
-        /* ignore */
-      }
-    }
   }, []);
 
   /**
-   * 冷启动聚合加载：一次请求拿到用户 + 玩家列表 + 默认房费。
-   * 401 时尝试用 LocalStorage 设备令牌自愈；网络异常保留当前登录态。
+   * 冷启动聚合加载：一次请求拿到管理员信息 + 玩家列表 + 默认房费；网络异常保留当前登录态。
    */
   const loadBootstrap = useCallback(
     async (options: { force?: boolean; silent?: boolean } = {}): Promise<CurrentUser | null> => {
@@ -207,40 +189,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           return null;
         }
 
-        // Cookie 失效 → 尝试 LocalStorage 自愈
-        let backup: string | null = null;
-        try {
-          backup = localStorage.getItem(LS_DEVICE_TOKEN);
-        } catch {
-          backup = null;
-        }
-
-        if (backup) {
-          const restoreRes = await fetch('/api/auth/restore', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ deviceToken: backup }),
-          });
-          if (restoreRes.ok) {
-            const retry = await fetch('/api/bootstrap', { cache: 'no-store' });
-            if (retry.ok) {
-              const data = (await retry.json()) as BootstrapPayload;
-              applyBootstrap(data);
-              setOffline(false);
-              return data.user;
-            }
-          }
-          try {
-            localStorage.removeItem(LS_DEVICE_TOKEN);
-          } catch {
-            /* ignore */
-          }
-        }
-
         setUser(null);
         setPlayers([]);
         setDefaultRoomFee(100);
-        setPasswordLoginEnabled(false);
         setOffline(false);
         return null;
       } catch (err) {
@@ -255,7 +206,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [applyBootstrap],
   );
 
-  // 公开页（登录/绑定/分享）不消费登录态，跳过冷启动聚合，省一次必 401 的请求；
+  // 公开页（登录/分享）不消费登录态，跳过冷启动聚合，省一次必 401 的请求；
   // 导航回受保护页时本 effect 因 pathname 变化重跑、正常加载
   useEffect(() => {
     if (isPublicPage) {
@@ -288,8 +239,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setPlayers([]);
       setAvatarImageMap(new Map());
       setDefaultRoomFee(100);
-      setPasswordLoginEnabled(false);
-      if (pathname !== '/login' && pathname !== '/bind' && !pathname.startsWith('/s/')) {
+      if (pathname !== '/login' && !pathname.startsWith('/s/')) {
         router.replace('/login');
       }
     };
@@ -298,22 +248,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname, router]);
 
   const logout = useCallback(async () => {
-    let backup: string | null = null;
-    try {
-      backup = localStorage.getItem(LS_DEVICE_TOKEN);
-    } catch {
-      backup = null;
-    }
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceToken: backup }),
-    }).catch(() => {});
-    try {
-      localStorage.removeItem(LS_DEVICE_TOKEN);
-    } catch {
-      /* ignore */
-    }
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     invalidateApiCache();
     setUser(null);
     setPlayers([]);
@@ -417,7 +352,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       players,
       getAvatarImage,
       defaultRoomFee,
-      passwordLoginEnabled,
       periodFilter,
       setPeriodFilter,
       showToast,
@@ -432,7 +366,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       players,
       getAvatarImage,
       defaultRoomFee,
-      passwordLoginEnabled,
       periodFilter,
       setPeriodFilter,
       showToast,

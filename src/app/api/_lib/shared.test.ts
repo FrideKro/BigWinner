@@ -7,12 +7,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({ query: mocks.query }));
 
-import {
-  getDefaultRoomFee,
-  getPasswordLoginEnabled,
-  getSystemSettings,
-  invalidateSystemSettingsCache,
-} from './shared';
+import { getDefaultRoomFee, getSystemSettings, invalidateSystemSettingsCache } from './shared';
 
 describe('getSystemSettings 进程内缓存', () => {
   beforeEach(() => {
@@ -21,11 +16,8 @@ describe('getSystemSettings 进程内缓存', () => {
     invalidateSystemSettingsCache();
     mocks.query.mockReset();
     mocks.query.mockResolvedValue({
-      rows: [
-        { key: 'default_room_fee', value: '80' },
-        { key: 'password_login_enabled', value: 'true' },
-      ],
-      rowCount: 2,
+      rows: [{ key: 'default_room_fee', value: '80' }],
+      rowCount: 1,
     });
   });
 
@@ -37,10 +29,8 @@ describe('getSystemSettings 进程内缓存', () => {
   it('TTL 60s 内命中缓存只查一次数据库，过期后重新查询', async () => {
     expect(await getSystemSettings()).toEqual({
       defaultRoomFee: 80,
-      passwordLoginEnabled: true,
     });
     expect(await getDefaultRoomFee()).toBe(80);
-    expect(await getPasswordLoginEnabled()).toBe(true);
     expect(mocks.query).toHaveBeenCalledTimes(1);
 
     vi.advanceTimersByTime(60_001);

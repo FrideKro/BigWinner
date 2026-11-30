@@ -1,4 +1,4 @@
-import { cookies, headers } from 'next/headers';
+import { cookies } from 'next/headers';
 import { createHash, randomInt } from 'crypto';
 import { NextResponse } from 'next/server';
 import { query, generateToken } from './db';
@@ -38,7 +38,6 @@ export interface AuthUser {
   role: UserRole;
   avatarColor: string;
   isActive: boolean;
-  bindToken: string | null;
   deviceToken: string;
   needsExtend?: boolean;
 }
@@ -77,10 +76,7 @@ export async function createDeviceSession(userId: number, userAgent: string): Pr
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const cookieStore = await cookies();
-  const headerStore = await headers();
-
-  const token =
-    cookieStore.get(DEVICE_COOKIE_NAME)?.value || headerStore.get('x-device-token') || '';
+  const token = cookieStore.get(DEVICE_COOKIE_NAME)?.value || '';
 
   if (!token) {
     return null;
@@ -96,7 +92,7 @@ export async function verifyAndExtendDeviceToken(deviceToken: string): Promise<A
 
   // 先读后写：认证校验本身是纯读（走 device_token 唯一索引），
   // 避免每个请求都对 user_devices 做一次 UPDATE（WAL 写放大 + 同设备并发请求在行锁上排队）。
-  // 停用玩家（is_active = FALSE）在此一并拦截，已发设备立即失效
+  // 仅允许启用中的管理员登录态生效，停用或非管理员会话一律拒绝
   const result = await query<{
     id: number;
     username: string;
@@ -104,17 +100,17 @@ export async function verifyAndExtendDeviceToken(deviceToken: string): Promise<A
     role: UserRole;
     avatar_color: string;
     is_active: boolean;
-    bind_token: string | null;
     device_token: string;
     needs_extend: boolean;
   }>(
-    `SELECT u.id, u.username, u.nickname, u.role, u.avatar_color, u.is_active, u.bind_token, ud.device_token,
+    `SELECT u.id, u.username, u.nickname, u.role, u.avatar_color, u.is_active, ud.device_token,
             (ud.expires_at < NOW() + INTERVAL '335 days' OR ud.last_seen_at < NOW() - INTERVAL '1 hour') AS needs_extend
      FROM user_devices AS ud
      JOIN users AS u ON u.id = ud.user_id
      WHERE ud.device_token = $1
        AND ud.expires_at > NOW()
-       AND u.is_active = TRUE`,
+       AND u.is_active = TRUE
+       AND u.role = 'ADMIN'`,
     [tokenHash],
   );
 
@@ -145,7 +141,6 @@ export async function verifyAndExtendDeviceToken(deviceToken: string): Promise<A
     role: row.role,
     avatarColor: row.avatar_color,
     isActive: row.is_active,
-    bindToken: row.bind_token,
     deviceToken,
     needsExtend,
   };

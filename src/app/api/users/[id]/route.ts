@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { withTransaction, generateToken } from '@/lib/db';
+import { withTransaction } from '@/lib/db';
 import { generateRandomPassword, hashToken } from '@/lib/auth';
 import {
   validatePassword,
@@ -50,7 +50,7 @@ export const PATCH = withAuth<{ id: string }>(
       isActive = body.isActive;
     }
     const newPassword = body.password ? String(body.password) : undefined;
-    // 重置密码：服务端生成随机密码并在响应中一次性返回，避免弱默认密码（如 123456）
+    // 重置密码：服务端生成随机密码并在响应中一次性返回，仅适用于管理员账号
     let resetPassword = false;
     if (body.resetPassword !== undefined) {
       if (typeof body.resetPassword !== 'boolean') {
@@ -60,7 +60,6 @@ export const PATCH = withAuth<{ id: string }>(
     }
     const resetPasswordValue = resetPassword ? generateRandomPassword() : undefined;
     const passwordToSet = resetPasswordValue ?? newPassword;
-    const regenerateBindToken = Boolean(body.regenerateBindToken);
     const revokeDevices = Boolean(body.revokeDevices);
 
     if (username !== undefined && !username) {
@@ -85,10 +84,22 @@ export const PATCH = withAuth<{ id: string }>(
     }
 
     const passwordHash = passwordToSet !== undefined ? await bcrypt.hash(passwordToSet, 10) : null;
-    // 重置密码时同步轮换专属绑定链接，确保已外泄的免登链接一并失效
-    const newBindToken = regenerateBindToken || Boolean(passwordHash) ? generateToken(24) : null;
 
     const u = await withTransaction(async (client) => {
+      const currentRes = await client.query<{ id: number; role: UserRole }>(
+        `SELECT id, role FROM users WHERE id = $1 FOR UPDATE`,
+        [targetId],
+      );
+      if (currentRes.rowCount === 0) {
+        throw new ApiError(404, '玩家不存在');
+      }
+      const currentRole = currentRes.rows[0].role;
+      const effectiveRole = role ?? currentRole;
+
+      if (passwordHash && effectiveRole !== 'ADMIN') {
+        throw new ApiError(400, '仅管理员账号支持设置或重置密码');
+      }
+
       if (username !== undefined) {
         const dup = await client.query(
           `SELECT id FROM users WHERE LOWER(username) = LOWER($1) AND id != $2`,
@@ -100,7 +111,7 @@ export const PATCH = withAuth<{ id: string }>(
       }
 
       // 降级为任意非管理员角色（普通玩家或临时玩家）或停用，都需要先数清剩余管理员
-      const demotingAdmin = role !== undefined && role !== 'ADMIN';
+      const demotingAdmin = currentRole === 'ADMIN' && role !== undefined && role !== 'ADMIN';
       if (demotingAdmin || isActive === false) {
         // 先锁定现有管理员行再计数：并发降级/停用请求在此串行化，
         // 后到者能看到先到者已提交的结果，防止把仅有的两名管理员同时降级/停用
@@ -118,8 +129,6 @@ export const PATCH = withAuth<{ id: string }>(
           }
         }
 
-        // 停用与降级同等级守卫：登录与设备校验全链路拒绝停用账号，
-        // 停用唯一「启用中」的管理员会让管理入口全灭（玩家密码登录默认关闭，无自恢复入口）
         if (isActive === false) {
           const activeAdminRes = await client.query<{ count: string }>(
             `SELECT COUNT(*)::text AS count
@@ -133,15 +142,11 @@ export const PATCH = withAuth<{ id: string }>(
         }
       }
 
-      // 重置专属绑定链接（可选）
-      if (newBindToken) {
-        await client.query(`UPDATE users SET bind_token = $1 WHERE id = $2`, [
-          newBindToken,
-          targetId,
-        ]);
-      }
-      // 清除已绑定设备（可选）：可独立于轮换链接单独传入，立即下线目标玩家全部设备
-      if (revokeDevices) {
+      // 降级或清除已绑定设备：立即下线目标账号全部设备会话，降级同时清空密码
+      if (demotingAdmin) {
+        await client.query(`UPDATE users SET password_hash = '' WHERE id = $1`, [targetId]);
+        await client.query(`DELETE FROM user_devices WHERE user_id = $1`, [targetId]);
+      } else if (revokeDevices) {
         await client.query(`DELETE FROM user_devices WHERE user_id = $1`, [targetId]);
       }
 
@@ -178,7 +183,6 @@ export const PATCH = withAuth<{ id: string }>(
         avatar_color: string;
         avatar_version: number;
         is_active: boolean;
-        bind_token: string | null;
         created_at: string;
       }>(
         `UPDATE users
@@ -188,7 +192,7 @@ export const PATCH = withAuth<{ id: string }>(
              avatar_color = COALESCE($4, avatar_color),
              is_active = COALESCE($5, is_active)
          WHERE id = $6
-         RETURNING id, username, nickname, role, avatar_color, avatar_version, is_active, bind_token, created_at`,
+         RETURNING id, username, nickname, role, avatar_color, avatar_version, is_active, created_at`,
         [
           username ?? null,
           nickname ?? null,
@@ -220,7 +224,6 @@ export const PATCH = withAuth<{ id: string }>(
         avatarColor: u.avatar_color,
         avatarVersion: u.avatar_version,
         isActive: u.is_active,
-        bindToken: u.role === 'ADMIN' ? null : u.bind_token,
         createdAt: u.created_at,
       },
       // 随机密码仅在此响应中出现一次，管理端需立即复制转告

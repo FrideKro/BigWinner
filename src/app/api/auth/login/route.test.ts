@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   hash: vi.fn(),
   createDeviceSession: vi.fn(),
   setDeviceCookie: vi.fn(),
-  getPasswordLoginEnabled: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({ query: mocks.query }));
@@ -17,12 +16,9 @@ vi.mock('@/lib/auth', () => ({
   createDeviceSession: mocks.createDeviceSession,
   setDeviceCookie: mocks.setDeviceCookie,
 }));
-vi.mock('../../_lib/shared', () => ({
-  getPasswordLoginEnabled: mocks.getPasswordLoginEnabled,
-}));
 
 import { clearFailures } from '@/lib/rateLimit';
-import { GET, POST } from './route';
+import { POST } from './route';
 
 function loginReq(username: string, password: string) {
   return new NextRequest('http://localhost/api/auth/login', {
@@ -59,8 +55,6 @@ describe('POST /api/auth/login', () => {
     mocks.compare.mockReset();
     mocks.createDeviceSession.mockReset();
     mocks.setDeviceCookie.mockReset();
-    mocks.getPasswordLoginEnabled.mockReset();
-    mocks.getPasswordLoginEnabled.mockResolvedValue(true);
     mocks.createDeviceSession.mockResolvedValue('d'.repeat(64));
     clearFailures('login:ip:lockeduser:');
     clearFailures('login:user:lockeduser');
@@ -140,17 +134,16 @@ describe('POST /api/auth/login', () => {
     expect(mocks.setDeviceCookie).toHaveBeenCalledTimes(1);
   });
 
-  it('普通玩家登录成功：设置 Cookie 并返回明文 Token 供微信容灾恢复', async () => {
+  it('非管理员账号禁止登录：比对假哈希后统一返回 401，防角色枚举', async () => {
     mocks.query.mockResolvedValue(userRow({ role: 'PLAYER' }));
-    mocks.compare.mockResolvedValue(true);
+    mocks.compare.mockClear();
 
     const res = await POST(loginReq('player1', 'correct'));
 
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.deviceToken).toBe('d'.repeat(64));
-    expect(body.user.bindToken).toBeUndefined();
-    expect(mocks.setDeviceCookie).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: '账号或密码错误' });
+    expect(mocks.compare).toHaveBeenCalledTimes(1);
+    expect(mocks.createDeviceSession).not.toHaveBeenCalled();
   });
 
   it('已停用账号（密码正确）返回 401 停用提示且不创建会话', async () => {
@@ -164,53 +157,16 @@ describe('POST /api/auth/login', () => {
     expect(mocks.createDeviceSession).not.toHaveBeenCalled();
   });
 
-  it('未设密码账号（免密建号）任何密码都 401，比对假哈希抹平耗时差', async () => {
-    mocks.query.mockResolvedValue(userRow({ role: 'PLAYER', password_hash: '' }));
+  it('未设密码账号任何密码都 401，比对假哈希抹平耗时差', async () => {
+    mocks.query.mockResolvedValue(userRow({ role: 'ADMIN', password_hash: '' }));
     mocks.compare.mockClear();
 
     const res = await POST(loginReq('nopassuser', 'anypassword'));
 
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: '账号或密码错误' });
-    // 不与真实密码哈希比对，但与账号不存在路径一样比对假哈希，防免密账号枚举计时侧信道
+    // 不与真实密码哈希比对，但与账号不存在路径一样比对假哈希，防计时侧信道
     expect(mocks.compare).toHaveBeenCalledTimes(1);
-    expect(mocks.createDeviceSession).not.toHaveBeenCalled();
-  });
-
-  it('普通玩家密码登录关闭时返回 403 且不创建会话', async () => {
-    mocks.query.mockResolvedValue(userRow({ role: 'PLAYER' }));
-    mocks.compare.mockResolvedValue(true);
-    mocks.getPasswordLoginEnabled.mockResolvedValue(false);
-
-    const res = await POST(loginReq('player1', 'correct'));
-
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({
-      error: '密码登录已关闭，请使用管理员分享的免密登录链接',
-    });
-    expect(mocks.createDeviceSession).not.toHaveBeenCalled();
-  });
-
-  it('管理员不受密码登录开关限制', async () => {
-    mocks.query.mockResolvedValue(userRow());
-    mocks.compare.mockResolvedValue(true);
-    mocks.getPasswordLoginEnabled.mockResolvedValue(false);
-
-    const res = await POST(loginReq('fride', 'correct'));
-
-    expect(res.status).toBe(200);
-    expect(mocks.createDeviceSession).toHaveBeenCalledTimes(1);
-  });
-
-  it('密码登录关闭时密码错误仍返回通用 401，不暴露开关与角色', async () => {
-    mocks.query.mockResolvedValue(userRow({ role: 'PLAYER' }));
-    mocks.compare.mockResolvedValue(false);
-    mocks.getPasswordLoginEnabled.mockResolvedValue(false);
-
-    const res = await POST(loginReq('player1', 'wrong'));
-
-    expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: '账号或密码错误' });
     expect(mocks.createDeviceSession).not.toHaveBeenCalled();
   });
 
@@ -272,20 +228,5 @@ describe('POST /api/auth/login', () => {
     mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
     expect((await POST(reqWithIp('spray-keep-last', 'wrong'))).status).toBe(401);
     expect((await POST(reqWithIp('spray-keep-blocked', 'wrong'))).status).toBe(429);
-  });
-});
-
-describe('GET /api/auth/login', () => {
-  beforeEach(() => {
-    mocks.getPasswordLoginEnabled.mockReset();
-  });
-
-  it('公开返回玩家密码登录开关', async () => {
-    mocks.getPasswordLoginEnabled.mockResolvedValue(false);
-
-    const res = await GET();
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ passwordLoginEnabled: false });
   });
 });

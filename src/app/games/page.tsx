@@ -238,14 +238,12 @@ export default function GamesPage() {
         ) : games.length === 0 ? (
           <div className="h-44 rounded-2xl bg-white border border-dashed border-slate-200 flex flex-col items-center justify-center text-slate-500 text-sm lg:col-span-2">
             <span>当前筛选暂无场次流水</span>
-            {user?.role === 'ADMIN' && (
-              <button
-                onClick={openGameEditor}
-                className="mt-2 min-h-9 text-amber-600 font-medium underline"
-              >
-                点此记一局
-              </button>
-            )}
+            <button
+              onClick={openGameEditor}
+              className="mt-2 min-h-9 text-amber-600 font-medium underline"
+            >
+              点此记一局
+            </button>
           </div>
         ) : (
           <>
@@ -284,26 +282,22 @@ export default function GamesPage() {
                           )}
                         </button>
 
-                        {user?.role === 'ADMIN' && (
-                          <>
-                            <button
-                              onClick={() => handleOpenEdit(game)}
-                              aria-label="编辑战绩"
-                              title="编辑战绩"
-                              className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
-                            >
-                              <Edit2 size={16} />
-                            </button>
-                            <button
-                              onClick={() => setConfirmGame(game)}
-                              aria-label="删除战绩"
-                              title="删除战绩"
-                              className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 hover:bg-rose-100 text-rose-600 transition"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </>
-                        )}
+                        <button
+                          onClick={() => handleOpenEdit(game)}
+                          aria-label="编辑战绩"
+                          title="编辑战绩"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
+                        >
+                          <Edit2 size={16} />
+                        </button>
+                        <button
+                          onClick={() => setConfirmGame(game)}
+                          aria-label="删除战绩"
+                          title="删除战绩"
+                          className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 hover:bg-rose-100 text-rose-600 transition"
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
                     </div>
 
@@ -377,7 +371,7 @@ export default function GamesPage() {
       </div>
 
       {/* 仅用于编辑历史特定场次的弹窗 */}
-      {user?.role === 'ADMIN' && editOpen && editingGame && (
+      {editOpen && editingGame && (
         <GameEditorModal
           open
           players={players}

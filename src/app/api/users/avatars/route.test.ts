@@ -21,7 +21,7 @@ function callGet(query = '') {
 describe('GET /api/users/avatars', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'PLAYER' });
+    mocks.getCurrentUser.mockResolvedValue({ id: 1, role: 'ADMIN' });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 

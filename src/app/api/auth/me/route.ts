@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { query, withTransaction, generateToken } from '@/lib/db';
+import { query, withTransaction } from '@/lib/db';
 import { setDeviceCookie, hashToken } from '@/lib/auth';
 import type { UserRole } from '@/lib/roles';
 import {
@@ -97,7 +97,6 @@ export const PATCH = withAuth(
       avatarImage !== undefined
     ) {
       // 密码与资料合并为单条 UPDATE ... RETURNING，省去结尾再查一次 getCurrentUser()
-      const newBindToken = newHash ? generateToken(24) : null;
       const updatedRow = await withTransaction(async (client) => {
         const res = await client.query<{
           id: number;
@@ -109,16 +108,14 @@ export const PATCH = withAuth(
         }>(
           `UPDATE users
            SET password_hash = COALESCE($1, password_hash),
-               bind_token = COALESCE($2, bind_token),
-               nickname = COALESCE($3, nickname),
-               avatar_color = COALESCE($4, avatar_color),
-               avatar_image = CASE WHEN $5::boolean THEN $6 ELSE avatar_image END,
-               avatar_version = CASE WHEN $5::boolean THEN avatar_version + 1 ELSE avatar_version END
-           WHERE id = $7
+               nickname = COALESCE($2, nickname),
+               avatar_color = COALESCE($3, avatar_color),
+               avatar_image = CASE WHEN $4::boolean THEN $5 ELSE avatar_image END,
+               avatar_version = CASE WHEN $4::boolean THEN avatar_version + 1 ELSE avatar_version END
+           WHERE id = $6
            RETURNING id, username, nickname, role, avatar_color, is_active`,
           [
             newHash,
-            newBindToken,
             nickname ?? null,
             avatarColor ?? null,
             avatarImage !== undefined,

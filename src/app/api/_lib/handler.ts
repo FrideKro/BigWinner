@@ -96,8 +96,8 @@ export function withAuth<P extends Record<string, string> = Record<string, never
       if (!user) {
         return NextResponse.json({ error: '未登录' }, { status: 401 });
       }
-      if (options.admin && user.role !== 'ADMIN') {
-        return NextResponse.json({ error: options.admin }, { status: 403 });
+      if (user.role !== 'ADMIN') {
+        return NextResponse.json({ error: options.admin || '仅管理员可访问系统' }, { status: 403 });
       }
       const params = (context?.params ?? Promise.resolve({})) as Promise<P>;
       const res = await handler(req, user, { params });

@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   setDeviceCookie: vi.fn(),
   hashToken: vi.fn(),
   query: vi.fn(),
-  generateToken: vi.fn(),
   compare: vi.fn(),
   hash: vi.fn(),
 }));
@@ -19,7 +18,6 @@ vi.mock('@/lib/auth', () => ({
 }));
 vi.mock('@/lib/db', () => ({
   query: mocks.query,
-  generateToken: mocks.generateToken,
   withTransaction: (fn: (client: { query: typeof mocks.query }) => Promise<unknown>) =>
     fn({ query: mocks.query }),
 }));
@@ -32,10 +30,9 @@ const me = {
   id: 7,
   username: 'fride',
   nickname: '花非花',
-  role: 'PLAYER' as const,
+  role: 'ADMIN' as const,
   avatarColor: 'blue',
   isActive: true,
-  bindToken: 'bind-token-7',
   deviceToken: 't'.repeat(64),
 };
 
@@ -89,7 +86,7 @@ function updatedMeRow(overrides: Record<string, unknown> = {}) {
         id: 7,
         username: 'fride',
         nickname: '花非花',
-        role: 'PLAYER',
+        role: 'ADMIN',
         avatar_color: 'blue',
         is_active: true,
         ...overrides,
@@ -104,7 +101,6 @@ describe('PATCH /api/auth/me', () => {
     vi.clearAllMocks();
     clearFailures('pwchange:user:7');
     mocks.getCurrentUser.mockResolvedValue(me);
-    mocks.generateToken.mockReturnValue('rotated-bind-token');
     mocks.hashToken.mockReturnValue('hashed-current-device');
     mocks.hash.mockResolvedValue('$2a$10$newhash');
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -126,13 +122,12 @@ describe('PATCH /api/auth/me', () => {
       id: 7,
       username: 'fride',
       nickname: '新昵称',
-      role: 'PLAYER',
+      role: 'ADMIN',
       avatarColor: 'blue',
       isActive: true,
     });
     expect(mocks.getCurrentUser).toHaveBeenCalledTimes(1);
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE users'), [
-      null,
       null,
       '新昵称',
       null,
@@ -155,8 +150,8 @@ describe('PATCH /api/auth/me', () => {
 
     expect(res.status).toBe(200);
     expect(mocks.query).toHaveBeenCalledWith(
-      expect.stringContaining('avatar_version = CASE WHEN $5::boolean THEN avatar_version + 1'),
-      [null, null, null, null, true, dataUrl, 7],
+      expect.stringContaining('avatar_version = CASE WHEN $4::boolean THEN avatar_version + 1'),
+      [null, null, null, true, dataUrl, 7],
     );
   });
 
@@ -172,8 +167,8 @@ describe('PATCH /api/auth/me', () => {
 
     expect(res.status).toBe(200);
     expect(mocks.query).toHaveBeenCalledWith(
-      expect.stringContaining('avatar_version = CASE WHEN $5::boolean THEN avatar_version + 1'),
-      [null, null, null, null, true, null, 7],
+      expect.stringContaining('avatar_version = CASE WHEN $4::boolean THEN avatar_version + 1'),
+      [null, null, null, true, null, 7],
     );
   });
 
@@ -195,7 +190,7 @@ describe('PATCH /api/auth/me', () => {
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
-  it('修改密码：轮换 bind_token、下线其他设备并保留当前设备', async () => {
+  it('修改密码：下线其他设备并保留当前设备', async () => {
     mocks.query.mockImplementation((sql: string) => {
       if (/SELECT password_hash FROM users/.test(sql)) {
         return Promise.resolve({ rows: [{ password_hash: '$2a$10$oldhash' }], rowCount: 1 });
@@ -215,16 +210,10 @@ describe('PATCH /api/auth/me', () => {
     expect(res.status).toBe(200);
     // 原密码校验
     expect(mocks.compare).toHaveBeenCalledWith('old-pass', '$2a$10$oldhash');
-    // bind_token 轮换
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('bind_token = COALESCE($2'), [
-      '$2a$10$newhash',
-      'rotated-bind-token',
-      null,
-      null,
-      false,
-      null,
-      7,
-    ]);
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining('password_hash = COALESCE($1'),
+      ['$2a$10$newhash', null, null, false, null, 7],
+    );
     // 保留当前设备：仅删除 device_token 不同的其他设备
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('device_token <> $2'), [
       7,
@@ -276,7 +265,7 @@ describe('PATCH /api/auth/me', () => {
     expect(await res.json()).toEqual({ error: '修改密码必须输入当前原密码' });
   });
 
-  it('未设密码账号（免密建号）首次设密无需原密码', async () => {
+  it('未设密码账号首次设密无需原密码', async () => {
     mocks.query.mockImplementation((sql: string) => {
       if (/SELECT password_hash FROM users/.test(sql)) {
         return Promise.resolve({ rows: [{ password_hash: '' }], rowCount: 1 });
@@ -297,15 +286,10 @@ describe('PATCH /api/auth/me', () => {
     // 无原密码可校验，不进 bcrypt.compare，直接落新哈希
     expect(mocks.compare).not.toHaveBeenCalled();
     expect(mocks.hash).toHaveBeenCalledWith('first-pass-123', 10);
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('bind_token = COALESCE($2'), [
-      '$2a$10$newhash',
-      'rotated-bind-token',
-      null,
-      null,
-      false,
-      null,
-      7,
-    ]);
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining('password_hash = COALESCE($1'),
+      ['$2a$10$newhash', null, null, false, null, 7],
+    );
   });
 
   it('新密码长度不足返回 400', async () => {

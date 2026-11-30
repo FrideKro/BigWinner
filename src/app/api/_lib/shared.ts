@@ -11,12 +11,10 @@ export interface PlayerListItem {
   isActive: boolean;
   /** 头像版本号：设置/清除头像时 +1，客户端据此判断本地缓存头像是否失效 */
   avatarVersion?: number;
-  // 以下字段仅管理员可见
   username?: string;
-  bindToken?: string | null;
   deviceCount?: number;
   createdAt?: string;
-  /** 全员可见（无敏感信息）：前端据此标注临时玩家「临」徽章 */
+  /** 前端据此标注管理员「官」或临时玩家「临」徽章 */
   role?: UserRole;
 }
 
@@ -41,35 +39,9 @@ export function toPublicUser(user: AuthUser): PublicUser {
 }
 
 /**
- * 玩家列表按角色裁剪字段：
- * - 管理员：含登录账号、绑定令牌、设备数，供管理台使用
- * - 普通玩家：仅昵称/头像/显示状态，避免手机号等敏感信息泄露
+ * 玩家列表查询（全量玩家 + 管理员活跃设备数，仅管理员接口调用）
  */
-export async function listPlayers(user: AuthUser): Promise<PlayerListItem[]> {
-  if (user.role !== 'ADMIN') {
-    const res = await query<{
-      id: number;
-      nickname: string;
-      avatar_color: string;
-      avatar_version: number;
-      is_active: boolean;
-      role: UserRole;
-    }>(
-      `SELECT id, nickname, avatar_color, avatar_version, is_active, role
-       FROM users
-       ORDER BY is_active DESC, id ASC`,
-    );
-    return res.rows.map((u) => ({
-      id: u.id,
-      nickname: u.nickname,
-      avatarColor: u.avatar_color,
-      avatarVersion: u.avatar_version,
-      isActive: u.is_active,
-      // role 对所有人可见：仅区分临时玩家（选人条/记局弹窗标注「临」），不含敏感信息
-      role: u.role,
-    }));
-  }
-
+export async function listPlayers(): Promise<PlayerListItem[]> {
   const res = await query<{
     id: number;
     username: string;
@@ -78,7 +50,6 @@ export async function listPlayers(user: AuthUser): Promise<PlayerListItem[]> {
     avatar_color: string;
     avatar_version: number;
     is_active: boolean;
-    bind_token: string | null;
     created_at: string;
     device_count: string;
   }>(
@@ -89,7 +60,6 @@ export async function listPlayers(user: AuthUser): Promise<PlayerListItem[]> {
             u.avatar_color,
             u.avatar_version,
             u.is_active,
-            u.bind_token,
             u.created_at,
             COUNT(ud.id) FILTER (WHERE ud.expires_at > NOW())::text AS device_count
      FROM users u
@@ -106,16 +76,13 @@ export async function listPlayers(user: AuthUser): Promise<PlayerListItem[]> {
     avatarColor: u.avatar_color,
     avatarVersion: u.avatar_version,
     isActive: u.is_active,
-    // 管理员不开放免登链接，列表接口也不下发其 bind_token
-    bindToken: u.role === 'ADMIN' ? null : u.bind_token,
-    deviceCount: parseInt(u.device_count || '0', 10),
+    deviceCount: u.role === 'ADMIN' ? parseInt(u.device_count || '0', 10) : 0,
     createdAt: u.created_at,
   }));
 }
 
 export interface SystemSettings {
   defaultRoomFee: number;
-  passwordLoginEnabled: boolean;
 }
 
 const SETTINGS_CACHE_TTL_MS = 60_000;
@@ -138,21 +105,18 @@ export async function getSystemSettings(): Promise<SystemSettings> {
   const res = await query<{ key: string; value: string }>(
     `SELECT key, value
      FROM system_settings
-     WHERE key IN ('default_room_fee', 'password_login_enabled')`,
+     WHERE key = 'default_room_fee'`,
   );
 
   let defaultRoomFee = 100;
-  let passwordLoginEnabled = false;
   for (const row of res.rows) {
     if (row.key === 'default_room_fee') {
       const parsed = parseInt(row.value || '100', 10);
       defaultRoomFee = Number.isNaN(parsed) ? 100 : parsed;
-    } else if (row.key === 'password_login_enabled') {
-      passwordLoginEnabled = row.value === 'true';
     }
   }
 
-  const value = { defaultRoomFee, passwordLoginEnabled };
+  const value = { defaultRoomFee };
   globalThis.__bigWinnerSettingsCache = {
     value,
     expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
@@ -162,11 +126,6 @@ export async function getSystemSettings(): Promise<SystemSettings> {
 
 export async function getDefaultRoomFee(): Promise<number> {
   return (await getSystemSettings()).defaultRoomFee;
-}
-
-// 玩家密码登录开关：默认关闭，普通玩家只能通过免登链接绑定后访问
-export async function getPasswordLoginEnabled(): Promise<boolean> {
-  return (await getSystemSettings()).passwordLoginEnabled;
 }
 
 // 校验本场全部玩家存在，避免命中外键约束后返回不友好的 500。

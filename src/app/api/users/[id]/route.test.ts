@@ -33,7 +33,6 @@ const adminUser = {
   role: 'ADMIN' as const,
   avatarColor: 'amber',
   isActive: true,
-  bindToken: 'bind-token',
   deviceToken: 't'.repeat(64),
 };
 
@@ -60,6 +59,10 @@ function mockSql(routes: Array<{ match: RegExp; result: unknown }>) {
   });
 }
 
+function currentUserRow(id = 2, role: 'ADMIN' | 'PLAYER' | 'TEMP_PLAYER' = 'PLAYER') {
+  return { rows: [{ id, role }], rowCount: 1 };
+}
+
 function updatedUserRow(overrides: Record<string, unknown> = {}) {
   return {
     rows: [
@@ -71,7 +74,6 @@ function updatedUserRow(overrides: Record<string, unknown> = {}) {
         avatar_color: 'red',
         avatar_version: 0,
         is_active: true,
-        bind_token: 'bind-token-2',
         created_at: '2026-01-01T00:00:00Z',
         ...overrides,
       },
@@ -89,7 +91,6 @@ describe('PATCH /api/users/[id]', () => {
     mocks.hash.mockReset();
     mocks.hashToken.mockReset();
     mocks.getCurrentUser.mockResolvedValue(adminUser);
-    mocks.generateToken.mockReturnValue('new-bind-token');
     mocks.generateRandomPassword.mockReturnValue('Xy7kPq2mNv4R');
     mocks.hashToken.mockReturnValue('hashed-current-token');
     mocks.hash.mockResolvedValue('$2a$10$newhash');
@@ -108,7 +109,8 @@ describe('PATCH /api/users/[id]', () => {
 
   it('停用唯一「启用中」的管理员被拒绝（防管理入口全灭）', async () => {
     mockSql([
-      { match: /FOR UPDATE/, result: { rows: [], rowCount: 0 } },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(1, 'ADMIN') },
+      { match: /WHERE role = 'ADMIN' FOR UPDATE/, result: { rows: [], rowCount: 0 } },
       { match: /is_active = TRUE AND id != \$1/, result: { rows: [{ count: '0' }], rowCount: 1 } },
     ]);
 
@@ -120,7 +122,8 @@ describe('PATCH /api/users/[id]', () => {
 
   it('存在另一位启用中的管理员时停用成功', async () => {
     mockSql([
-      { match: /FOR UPDATE/, result: { rows: [], rowCount: 0 } },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'PLAYER') },
+      { match: /WHERE role = 'ADMIN' FOR UPDATE/, result: { rows: [], rowCount: 0 } },
       { match: /is_active = TRUE AND id != \$1/, result: { rows: [{ count: '1' }], rowCount: 1 } },
       { match: /SET username = COALESCE/, result: updatedUserRow({ is_active: false }) },
     ]);
@@ -134,7 +137,8 @@ describe('PATCH /api/users/[id]', () => {
 
   it('降级最后一位管理员仍被拒绝（回归守卫）', async () => {
     mockSql([
-      { match: /FOR UPDATE/, result: { rows: [], rowCount: 0 } },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(1, 'ADMIN') },
+      { match: /WHERE role = 'ADMIN' FOR UPDATE/, result: { rows: [], rowCount: 0 } },
       {
         match: /role = 'ADMIN' AND is_active = TRUE AND id != \$1/,
         result: { rows: [{ count: '0' }], rowCount: 1 },
@@ -149,7 +153,8 @@ describe('PATCH /api/users/[id]', () => {
 
   it('另一管理员已停用时，降级当前唯一启用管理员返回 400', async () => {
     mockSql([
-      { match: /FOR UPDATE/, result: { rows: [], rowCount: 0 } },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(1, 'ADMIN') },
+      { match: /WHERE role = 'ADMIN' FOR UPDATE/, result: { rows: [], rowCount: 0 } },
       {
         match: /role = 'ADMIN' AND is_active = TRUE AND id != \$1/,
         result: { rows: [{ count: '0' }], rowCount: 1 },
@@ -167,7 +172,8 @@ describe('PATCH /api/users/[id]', () => {
 
   it('把最后一位管理员改为临时玩家同样被拒绝（TEMP_PLAYER 属降级）', async () => {
     mockSql([
-      { match: /FOR UPDATE/, result: { rows: [], rowCount: 0 } },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(1, 'ADMIN') },
+      { match: /WHERE role = 'ADMIN' FOR UPDATE/, result: { rows: [], rowCount: 0 } },
       {
         match: /role = 'ADMIN' AND is_active = TRUE AND id != \$1/,
         result: { rows: [{ count: '0' }], rowCount: 1 },
@@ -180,6 +186,32 @@ describe('PATCH /api/users/[id]', () => {
     expect(await res.json()).toEqual({ error: '系统中必须保留至少一位启用中的管理员，无法降级' });
   });
 
+  it('存在另一位管理员时，降级管理员会清空其密码与设备会话', async () => {
+    mockSql([
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'ADMIN') },
+      { match: /WHERE role = 'ADMIN' FOR UPDATE/, result: { rows: [], rowCount: 0 } },
+      {
+        match: /role = 'ADMIN' AND is_active = TRUE AND id != \$1/,
+        result: { rows: [{ count: '1' }], rowCount: 1 },
+      },
+      { match: /SET password_hash = ''/, result: { rows: [], rowCount: 1 } },
+      { match: /DELETE FROM user_devices WHERE user_id = \$1$/, result: { rows: [], rowCount: 1 } },
+      { match: /SET username = COALESCE/, result: updatedUserRow({ role: 'PLAYER' }) },
+    ]);
+
+    const res = await callPatch(2, { role: 'PLAYER' });
+
+    expect(res.status).toBe(200);
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringContaining("SET password_hash = ''"),
+      [2],
+    );
+    expect(mocks.query).toHaveBeenCalledWith(
+      expect.stringMatching(/DELETE FROM user_devices WHERE user_id = \$1$/),
+      [2],
+    );
+  });
+
   it('role 传非法值返回 400，不进入事务', async () => {
     const res = await callPatch(2, { role: 'GUEST' });
 
@@ -188,13 +220,9 @@ describe('PATCH /api/users/[id]', () => {
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
-  it('改为临时玩家成功：守卫计数通过后照常入库', async () => {
+  it('改为临时玩家成功：照常入库且无需管理员数量校验', async () => {
     mockSql([
-      { match: /FOR UPDATE/, result: { rows: [], rowCount: 0 } },
-      {
-        match: /role = 'ADMIN' AND is_active = TRUE AND id != \$1/,
-        result: { rows: [{ count: '1' }], rowCount: 1 },
-      },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'PLAYER') },
       { match: /SET username = COALESCE/, result: updatedUserRow({ role: 'TEMP_PLAYER' }) },
     ]);
 
@@ -204,9 +232,18 @@ describe('PATCH /api/users/[id]', () => {
     expect(await res.json()).toMatchObject({ user: { role: 'TEMP_PLAYER' } });
   });
 
+  it('对非管理员账号请求 resetPassword 返回 400', async () => {
+    mockSql([{ match: /SELECT id, role FROM users/, result: currentUserRow(2, 'PLAYER') }]);
+
+    const res = await callPatch(2, { resetPassword: true });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: '仅管理员账号支持设置或重置密码' });
+  });
+
   it('管理员重置自己的密码保留当前设备会话，避免自登出', async () => {
     mockSql([
-      { match: /UPDATE users SET bind_token/, result: { rows: [], rowCount: 1 } },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(1, 'ADMIN') },
       { match: /UPDATE users SET password_hash/, result: { rows: [], rowCount: 1 } },
       {
         match: /device_token <> \$2/,
@@ -218,12 +255,7 @@ describe('PATCH /api/users/[id]', () => {
     const res = await callPatch(1, { password: 'newpass123' });
 
     expect(res.status).toBe(200);
-    // 轮换 bind_token
-    expect(mocks.generateToken).toHaveBeenCalledTimes(1);
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('bind_token'), [
-      'new-bind-token',
-      1,
-    ]);
+    expect((await res.json()).user.bindToken).toBeUndefined();
     // 保留当前设备：仅删除 device_token 不同于当前会话的设备
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('device_token <> $2'), [
       1,
@@ -231,12 +263,12 @@ describe('PATCH /api/users/[id]', () => {
     ]);
   });
 
-  it('重置他人密码则下线其全部设备', async () => {
+  it('重置另一位管理员密码则下线其全部设备', async () => {
     mockSql([
-      { match: /UPDATE users SET bind_token/, result: { rows: [], rowCount: 1 } },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'ADMIN') },
       { match: /UPDATE users SET password_hash/, result: { rows: [], rowCount: 1 } },
       { match: /DELETE FROM user_devices WHERE user_id = \$1$/, result: { rows: [], rowCount: 2 } },
-      { match: /SET username = COALESCE/, result: updatedUserRow() },
+      { match: /SET username = COALESCE/, result: updatedUserRow({ role: 'ADMIN' }) },
     ]);
 
     const res = await callPatch(2, { password: 'newpass123' });
@@ -248,12 +280,12 @@ describe('PATCH /api/users/[id]', () => {
     );
   });
 
-  it('resetPassword=true 时服务端生成随机密码，仅在响应中返回一次并轮换链接/下线设备', async () => {
+  it('resetPassword=true 时服务端为管理员生成随机密码，仅在响应中返回一次并下线其设备', async () => {
     mockSql([
-      { match: /UPDATE users SET bind_token/, result: { rows: [], rowCount: 1 } },
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'ADMIN') },
       { match: /UPDATE users SET password_hash/, result: { rows: [], rowCount: 1 } },
       { match: /DELETE FROM user_devices WHERE user_id = \$1$/, result: { rows: [], rowCount: 2 } },
-      { match: /SET username = COALESCE/, result: updatedUserRow() },
+      { match: /SET username = COALESCE/, result: updatedUserRow({ role: 'ADMIN' }) },
     ]);
 
     const res = await callPatch(2, { resetPassword: true });
@@ -264,8 +296,6 @@ describe('PATCH /api/users/[id]', () => {
     expect(body.newPassword).toBe('Xy7kPq2mNv4R');
     expect(mocks.generateRandomPassword).toHaveBeenCalledTimes(1);
     expect(mocks.hash).toHaveBeenCalledWith('Xy7kPq2mNv4R', 10);
-    // 密码变更同路径：轮换 bind_token 并下线目标玩家设备
-    expect(mocks.generateToken).toHaveBeenCalledTimes(1);
     expect(mocks.query).toHaveBeenCalledWith(
       expect.stringMatching(/DELETE FROM user_devices WHERE user_id = \$1$/),
       [2],
@@ -293,6 +323,7 @@ describe('PATCH /api/users/[id]', () => {
   it('管理员为玩家设置头像图片：显式 SET avatar_image 并递增版本号', async () => {
     const dataUrl = 'data:image/jpeg;base64,/9j/4AAQ';
     mockSql([
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'PLAYER') },
       { match: /SET avatar_image = \$1/, result: { rows: [], rowCount: 1 } },
       {
         match: /SET username = COALESCE/,
@@ -314,6 +345,7 @@ describe('PATCH /api/users/[id]', () => {
 
   it('管理员清除玩家头像图片（avatarImage 传 null）', async () => {
     mockSql([
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'PLAYER') },
       { match: /SET avatar_image = \$1/, result: { rows: [], rowCount: 1 } },
       { match: /SET username = COALESCE/, result: updatedUserRow() },
     ]);
@@ -336,7 +368,7 @@ describe('PATCH /api/users/[id]', () => {
   });
 
   it('目标玩家不存在返回 404', async () => {
-    mockSql([{ match: /SET username = COALESCE/, result: { rows: [], rowCount: 0 } }]);
+    mockSql([{ match: /SELECT id, role FROM users/, result: { rows: [], rowCount: 0 } }]);
 
     const res = await callPatch(999, { nickname: '不存在' });
 
@@ -346,6 +378,7 @@ describe('PATCH /api/users/[id]', () => {
 
   it('用户名被占用返回 409', async () => {
     mockSql([
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'ADMIN') },
       {
         match: /LOWER\(username\) = LOWER\(\$1\) AND id != \$2/,
         result: { rows: [{ id: 3 }], rowCount: 1 },
@@ -360,6 +393,7 @@ describe('PATCH /api/users/[id]', () => {
 
   it('并发改名撞唯一索引（23505）转换为 409 而非 500', async () => {
     mockSql([
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'ADMIN') },
       {
         match: /LOWER\(username\) = LOWER\(\$1\) AND id != \$2/,
         result: { rows: [], rowCount: 0 },
@@ -388,10 +422,11 @@ describe('PATCH /api/users/[id]', () => {
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
-  it('单独传 revokeDevices 也下线目标玩家全部设备', async () => {
+  it('单独传 revokeDevices 也下线目标账号全部设备', async () => {
     mockSql([
+      { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'ADMIN') },
       { match: /DELETE FROM user_devices WHERE user_id = \$1$/, result: { rows: [], rowCount: 1 } },
-      { match: /SET username = COALESCE/, result: updatedUserRow() },
+      { match: /SET username = COALESCE/, result: updatedUserRow({ role: 'ADMIN' }) },
     ]);
 
     const res = await callPatch(2, { revokeDevices: true });

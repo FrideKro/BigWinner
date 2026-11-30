@@ -5,8 +5,6 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   query: vi.fn(),
-  getDefaultRoomFee: vi.fn(),
-  getPasswordLoginEnabled: vi.fn(),
   getSystemSettings: vi.fn(),
   invalidateSystemSettingsCache: vi.fn(),
 }));
@@ -18,8 +16,6 @@ vi.mock('@/lib/db', () => ({
     fn({ query: mocks.query }),
 }));
 vi.mock('../_lib/shared', () => ({
-  getDefaultRoomFee: mocks.getDefaultRoomFee,
-  getPasswordLoginEnabled: mocks.getPasswordLoginEnabled,
   getSystemSettings: mocks.getSystemSettings,
   invalidateSystemSettingsCache: mocks.invalidateSystemSettingsCache,
 }));
@@ -33,7 +29,6 @@ const adminUser = {
   role: 'ADMIN' as const,
   avatarColor: 'amber',
   isActive: true,
-  bindToken: 'bind-token',
   deviceToken: 't'.repeat(64),
 };
 
@@ -57,68 +52,37 @@ describe('/api/settings', () => {
   beforeEach(() => {
     mocks.getCurrentUser.mockReset();
     mocks.query.mockReset();
-    mocks.getDefaultRoomFee.mockReset();
-    mocks.getPasswordLoginEnabled.mockReset();
     mocks.getSystemSettings.mockReset();
     mocks.invalidateSystemSettingsCache.mockReset();
     mocks.getCurrentUser.mockResolvedValue(adminUser);
     mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
-    mocks.getDefaultRoomFee.mockResolvedValue(100);
-    mocks.getPasswordLoginEnabled.mockResolvedValue(false);
     mocks.getSystemSettings.mockResolvedValue({
       defaultRoomFee: 100,
-      passwordLoginEnabled: false,
     });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
-  it('GET 返回默认房费与密码登录开关', async () => {
+  it('GET 返回默认房费', async () => {
     const res = await GET(settingsReq(), { params: Promise.resolve({}) });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ defaultRoomFee: 100, passwordLoginEnabled: false });
+    expect(await res.json()).toEqual({ defaultRoomFee: 100 });
   });
 
-  it('PUT 仅更新密码登录开关并使系统设置缓存失效', async () => {
-    const res = await callPut({ passwordLoginEnabled: true });
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ defaultRoomFee: 100, passwordLoginEnabled: true });
-    expect(mocks.invalidateSystemSettingsCache).toHaveBeenCalledTimes(1);
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('password_login_enabled'), [
-      'true',
-    ]);
-    expect(mocks.query).not.toHaveBeenCalledWith(
-      expect.stringContaining('default_room_fee'),
-      expect.anything(),
-    );
-  });
-
-  it('PUT 支持关闭密码登录', async () => {
-    mocks.getPasswordLoginEnabled.mockResolvedValue(true);
-
-    const res = await callPut({ passwordLoginEnabled: false });
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ defaultRoomFee: 100, passwordLoginEnabled: false });
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('password_login_enabled'), [
-      'false',
-    ]);
-  });
-
-  it('PUT 仍支持仅更新默认房费', async () => {
+  it('PUT 更新默认房费并使系统设置缓存失效', async () => {
     const res = await callPut({ defaultRoomFee: 50 });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ defaultRoomFee: 50, passwordLoginEnabled: false });
+    expect(await res.json()).toEqual({ defaultRoomFee: 50 });
+    expect(mocks.invalidateSystemSettingsCache).toHaveBeenCalledTimes(1);
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('default_room_fee'), ['50']);
   });
 
-  it('PUT 拒绝非布尔的密码登录开关', async () => {
-    const res = await callPut({ passwordLoginEnabled: 'yes' });
+  it('PUT 拒绝负数房费', async () => {
+    const res = await callPut({ defaultRoomFee: -1 });
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: '密码登录开关必须为布尔值' });
+    expect(await res.json()).toEqual({ error: '默认每场房费必须为非负整数' });
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
@@ -132,7 +96,7 @@ describe('/api/settings', () => {
   it('非管理员不能修改设置', async () => {
     mocks.getCurrentUser.mockResolvedValue({ ...adminUser, role: 'PLAYER' });
 
-    const res = await callPut({ passwordLoginEnabled: true });
+    const res = await callPut({ defaultRoomFee: 50 });
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: '仅管理员可修改系统设置' });

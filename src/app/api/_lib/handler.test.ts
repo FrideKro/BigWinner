@@ -20,7 +20,6 @@ const adminUser = {
   role: 'ADMIN' as const,
   avatarColor: 'red',
   isActive: true,
-  bindToken: 'secret-bind-token',
   deviceToken: 't'.repeat(64),
 };
 
@@ -50,6 +49,16 @@ describe('withAuth', () => {
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: '未登录' });
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('非管理员访问任意 withAuth 接口均返回 403', async () => {
+    mocks.getCurrentUser.mockResolvedValue(playerUser);
+    const wrapped = withAuth(async () => NextResponse.json({ ok: true }));
+
+    const res = await wrapped(jsonReq(), { params: Promise.resolve({}) });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: '仅管理员可访问系统' });
   });
 
   it('非管理员访问 admin 接口返回 403 及指定文案', async () => {
@@ -222,7 +231,7 @@ describe('parseJsonBody', () => {
 });
 
 describe('toPublicUser', () => {
-  it('裁剪 bindToken 与 deviceToken 等内部凭证字段', () => {
+  it('裁剪 deviceToken 等内部凭证字段', () => {
     const pub = toPublicUser(adminUser);
     expect(pub).toEqual({
       id: 1,
@@ -232,7 +241,6 @@ describe('toPublicUser', () => {
       avatarColor: 'red',
       isActive: true,
     });
-    expect('bindToken' in pub).toBe(false);
     expect('deviceToken' in pub).toBe(false);
   });
 });
