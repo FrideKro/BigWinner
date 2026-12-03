@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useApp } from '@/components/AppShell';
-import { LogoMark } from '@/components/LogoMark';
 import { PasswordInput } from '@/components/PasswordInput';
 import { invalidateApiCache } from '@/lib/apiClient';
 import { Lock, User } from 'lucide-react';
@@ -65,20 +64,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen overflow-y-auto bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white flex flex-col justify-between px-6 py-12 short:py-5">
-      {/* 顶部品牌 */}
-      <div className="text-center pt-8 short:pt-1 space-y-3 short:space-y-1.5">
-        <LogoMark size={80} className="w-20 h-20 short:w-14 short:h-14 drop-shadow-2xl" />
-        <div>
-          <h1 className="text-2xl font-medium tracking-wider bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent">
-            大赢家
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">好友娱乐战绩 · 输赢账本 · 房费统计</p>
-        </div>
-      </div>
-
-      {/* 管理员登录卡片 */}
-      <div className="w-full max-w-sm mx-auto bg-slate-900/80 border border-slate-800 rounded-3xl p-6 short:p-4 shadow-xl backdrop-blur">
+    <div className="min-h-screen overflow-y-auto bg-slate-950 text-white flex items-center justify-center px-6 py-8 short:py-4">
+      <div className="w-full max-w-sm bg-slate-900/80 border border-slate-800 rounded-3xl p-6 short:p-4 shadow-xl">
         {expired && (
           <div
             role="status"
@@ -88,10 +75,7 @@ export default function LoginPage() {
           </div>
         )}
 
-        <div className="mb-4 text-center">
-          <h2 className="text-base font-medium text-slate-200">管理员登录</h2>
-          <p className="text-xs text-slate-400 mt-1">其他玩家请直接打开管理员分享的战报链接查看</p>
-        </div>
+        <h1 className="text-lg font-medium text-slate-100 text-center mb-5 short:mb-3">登录</h1>
 
         <form onSubmit={handleLogin} className="space-y-4 short:space-y-2.5">
           <div>
@@ -114,8 +98,8 @@ export default function LoginPage() {
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="管理员账号"
-                className="w-full pl-11 pr-4 py-3 bg-slate-800/80 border border-slate-700 rounded-2xl text-base text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                placeholder="账号"
+                className="w-full pl-11 pr-4 py-3 bg-slate-800/80 border border-slate-700 rounded-2xl text-base text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-400"
               />
             </div>
           </div>
@@ -139,7 +123,7 @@ export default function LoginPage() {
                 placeholder="密码"
                 autoComplete="current-password"
                 dark
-                className="w-full pl-11 py-3 bg-slate-800/80 border border-slate-700 rounded-2xl text-base text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                className="w-full pl-11 py-3 bg-slate-800/80 border border-slate-700 rounded-2xl text-base text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-400"
               />
             </div>
           </div>
@@ -156,16 +140,11 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 min-h-12 rounded-2xl bg-gradient-to-r from-amber-500 via-amber-400 to-red-600 font-medium text-slate-950 text-base flex items-center justify-center gap-1.5 shadow-lg shadow-amber-500/20 active:scale-[0.99] disabled:opacity-50 transition"
+            className="w-full mt-2 min-h-12 rounded-2xl bg-white hover:bg-slate-100 font-medium text-slate-950 text-base flex items-center justify-center shadow-lg active:scale-[0.99] disabled:opacity-50 transition"
           >
             <span>{loading ? '登录中…' : '登录'}</span>
           </button>
         </form>
-      </div>
-
-      {/* 底部版权 */}
-      <div className="text-center text-xs text-slate-500 pb-2 short:hidden">
-        大赢家 · 零和记账守护者
       </div>
     </div>
   );
