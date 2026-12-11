@@ -42,6 +42,7 @@ describe('GET /api/bootstrap', () => {
     mocks.listPlayers.mockResolvedValue([]);
     mocks.getSystemSettings.mockResolvedValue({
       defaultRoomFee: 100,
+      hideSite: true,
     });
   });
 
@@ -57,6 +58,7 @@ describe('GET /api/bootstrap', () => {
     expect(body.user.bindToken).toBeUndefined();
     expect(body.user.nickname).toBe('管理员');
     expect(body.defaultRoomFee).toBe(100);
+    expect(body.hideSite).toBe(true);
     expect(body.passwordLoginEnabled).toBeUndefined();
     expect(mocks.setDeviceCookie).toHaveBeenCalledWith(res, adminUser.deviceToken);
   });

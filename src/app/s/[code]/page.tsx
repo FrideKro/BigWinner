@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { useApp } from '@/components/AppShell';
 import { PlayerAvatar } from '@/components/PlayerAvatar';
 import { LogoMark } from '@/components/LogoMark';
 import { TrendChart, TrendPoint } from '@/components/TrendChart';
@@ -122,6 +123,7 @@ function streakLabel(streak: { type: 'WIN' | 'LOSS' | 'NONE'; count: number }): 
 
 export default function SharePage() {
   const { code } = useParams() as { code: string };
+  const { stealth } = useApp();
 
   const [meta, setMeta] = useState<ShareMeta | null>(null);
   const [tab, setTab] = useState<ShareTab>('board');
@@ -225,10 +227,14 @@ export default function SharePage() {
     return () => abortRef.current?.abort();
   }, [fetchTabData]);
 
-  // 告知微信/浏览器当前页面标题
+  // 告知微信/浏览器当前页面标题（隐身模式下未确认有效链接前不暴露站点名）
   useEffect(() => {
-    document.title = meta ? `${meta.periodLabel} · 大赢家战绩分享` : '大赢家 · 战绩分享';
-  }, [meta]);
+    if (meta) {
+      document.title = `${meta.periodLabel} · 大赢家战绩分享`;
+    } else if (!stealth) {
+      document.title = '大赢家 · 战绩分享';
+    }
+  }, [meta, stealth]);
 
   function switchTab(next: ShareTab) {
     if (next === tab) return;
@@ -251,7 +257,7 @@ export default function SharePage() {
   if (invalid) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center">
-        <LogoMark size={48} className="opacity-40" />
+        {!stealth && <LogoMark size={48} className="opacity-40" />}
         <h1 className="mt-3 text-base font-medium text-slate-900">{invalid.title}</h1>
         <p className="mt-1 text-sm text-slate-500">{invalid.message}</p>
       </div>
@@ -274,20 +280,22 @@ export default function SharePage() {
 
   return (
     <div className="px-4 pt-4 pb-12 space-y-4">
-      {/* 分享头部 */}
-      <div className="flex items-center gap-2.5">
-        <LogoMark size={44} className="h-11 w-11 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-medium text-slate-900 tracking-tight truncate">
-            大赢家 · 战绩分享
-          </h1>
-          <p className="text-xs text-slate-500 truncate">
-            {meta
-              ? `${meta.periodLabel} ｜ ${meta.expiresAt ? `有效期至 ${formatShareExpiryDate(meta.expiresAt) ?? ''}` : '永久有效'}`
-              : '加载中…'}
-          </p>
+      {/* 分享头部（隐身模式下待校验通过拿到 meta 后再渲染品牌头，避免探测泄露） */}
+      {(!stealth || meta) && (
+        <div className="flex items-center gap-2.5">
+          <LogoMark size={44} className="h-11 w-11 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg font-medium text-slate-900 tracking-tight truncate">
+              大赢家 · 战绩分享
+            </h1>
+            <p className="text-xs text-slate-500 truncate">
+              {meta
+                ? `${meta.periodLabel} ｜ ${meta.expiresAt ? `有效期至 ${formatShareExpiryDate(meta.expiresAt) ?? ''}` : '永久有效'}`
+                : '加载中…'}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 内容模块切换（仅多模块时显示） */}
       {meta && meta.contentScope.length > 1 && (

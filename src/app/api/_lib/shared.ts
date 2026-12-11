@@ -83,6 +83,7 @@ export async function listPlayers(): Promise<PlayerListItem[]> {
 
 export interface SystemSettings {
   defaultRoomFee: number;
+  hideSite: boolean;
 }
 
 const SETTINGS_CACHE_TTL_MS = 60_000;
@@ -105,18 +106,21 @@ export async function getSystemSettings(): Promise<SystemSettings> {
   const res = await query<{ key: string; value: string }>(
     `SELECT key, value
      FROM system_settings
-     WHERE key = 'default_room_fee'`,
+     WHERE key IN ('default_room_fee', 'hide_site')`,
   );
 
   let defaultRoomFee = 100;
+  let hideSite = false;
   for (const row of res.rows) {
     if (row.key === 'default_room_fee') {
       const parsed = parseInt(row.value || '100', 10);
       defaultRoomFee = Number.isNaN(parsed) ? 100 : parsed;
+    } else if (row.key === 'hide_site') {
+      hideSite = row.value === 'true';
     }
   }
 
-  const value = { defaultRoomFee };
+  const value: SystemSettings = { defaultRoomFee, hideSite };
   globalThis.__bigWinnerSettingsCache = {
     value,
     expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
@@ -126,6 +130,10 @@ export async function getSystemSettings(): Promise<SystemSettings> {
 
 export async function getDefaultRoomFee(): Promise<number> {
   return (await getSystemSettings()).defaultRoomFee;
+}
+
+export async function isSiteHidden(): Promise<boolean> {
+  return (await getSystemSettings()).hideSite;
 }
 
 // 校验本场全部玩家存在，避免命中外键约束后返回不友好的 500。

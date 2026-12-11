@@ -60,6 +60,7 @@ interface BootstrapPayload {
   user: CurrentUser;
   players: PlayerListItem[];
   defaultRoomFee: number;
+  hideSite?: boolean;
 }
 
 interface AppContextValue {
@@ -74,6 +75,10 @@ interface AppContextValue {
   /** 按 userId 解析自定义头像图片（未设置返回 null） */
   getAvatarImage: (userId: number) => string | null;
   defaultRoomFee: number;
+  hideSite: boolean;
+  setHideSite: (value: boolean) => void;
+  /** 当前是否处于未登录隐身态（开启隐藏站点且未登录管理员） */
+  stealth: boolean;
   /** 时间周期筛选（总榜/流水/看板共享，会话内记忆：切页与刷新均保持） */
   periodFilter: PeriodFilterValue;
   setPeriodFilter: (value: PeriodFilterValue) => void;
@@ -90,6 +95,9 @@ const AppContext = createContext<AppContextValue>({
   players: [],
   getAvatarImage: () => null,
   defaultRoomFee: 100,
+  hideSite: false,
+  setHideSite: () => {},
+  stealth: false,
   periodFilter: { kind: 'all' },
   setPeriodFilter: () => {},
   showToast: () => {},
@@ -110,7 +118,19 @@ function avatarMapsEqual(a: Map<number, string>, b: Map<number, string>): boolea
   return true;
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+const DEFAULT_DOCUMENT_TITLE = '大赢家 - 好友娱乐战绩与房费记账';
+const STEALTH_HEAD_SELECTOR =
+  'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"], link[rel="manifest"], meta[name="apple-mobile-web-app-title"], meta[name="apple-mobile-web-app-capable"], meta[name="mobile-web-app-capable"], meta[name="apple-mobile-web-app-status-bar-style"]';
+
+export function AppShell({
+  children,
+  initialHideSite = false,
+  initialStealth = false,
+}: {
+  children: React.ReactNode;
+  initialHideSite?: boolean;
+  initialStealth?: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -142,11 +162,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [gameSavedVersion, setGameSavedVersion] = useState(0);
   const [players, setPlayers] = useState<PlayerListItem[]>([]);
   const [defaultRoomFee, setDefaultRoomFee] = useState(100);
+  const [hideSite, setHideSite] = useState(initialHideSite);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 公开页：管理员登录页、免登录分享页（/s/{code}）
   const isPublicPage = pathname === '/login' || pathname.startsWith('/s/');
+  const stealth = loading ? initialStealth : !user && hideSite;
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -165,6 +187,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setUser(data.user);
     setPlayers(data.players || []);
     setDefaultRoomFee(data.defaultRoomFee ?? 100);
+    if (typeof data.hideSite === 'boolean') {
+      setHideSite(data.hideSite);
+    }
   }, []);
 
   /**
@@ -341,6 +366,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [user]);
 
+  // 客户端 <head> 隐身同步：登录/登出或切换隐藏站点后立即同步标题、图标与清单，
+  // 避免 SPA 跳转后浏览器标签页残留站点名称或未恢复图标
+  useEffect(() => {
+    if (stealth) {
+      if (!pathname.startsWith('/s/')) {
+        document.title = '';
+      }
+      document.querySelectorAll(STEALTH_HEAD_SELECTOR).forEach((el) => el.remove());
+      return;
+    }
+
+    if (!user || isPublicPage) return;
+
+    document.title = DEFAULT_DOCUMENT_TITLE;
+    if (!document.querySelector('link[rel="icon"]')) {
+      const iconLink = document.createElement('link');
+      iconLink.rel = 'icon';
+      iconLink.type = 'image/svg+xml';
+      iconLink.href = '/icon.svg';
+      document.head.appendChild(iconLink);
+    }
+    if (!document.querySelector('link[rel="apple-touch-icon"]')) {
+      const appleIconLink = document.createElement('link');
+      appleIconLink.rel = 'apple-touch-icon';
+      appleIconLink.href = '/apple-touch-icon.png';
+      document.head.appendChild(appleIconLink);
+    }
+    if (!document.querySelector('link[rel="manifest"]')) {
+      const manifestLink = document.createElement('link');
+      manifestLink.rel = 'manifest';
+      manifestLink.href = '/manifest.json';
+      document.head.appendChild(manifestLink);
+    }
+    if (!document.querySelector('meta[name="apple-mobile-web-app-title"]')) {
+      const appTitleMeta = document.createElement('meta');
+      appTitleMeta.name = 'apple-mobile-web-app-title';
+      appTitleMeta.content = '大赢家';
+      document.head.appendChild(appTitleMeta);
+    }
+  }, [stealth, user, isPublicPage, pathname]);
+
   const contextValue = useMemo<AppContextValue>(
     () => ({
       user,
@@ -352,6 +418,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       players,
       getAvatarImage,
       defaultRoomFee,
+      hideSite,
+      setHideSite,
+      stealth,
       periodFilter,
       setPeriodFilter,
       showToast,
@@ -366,6 +435,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       players,
       getAvatarImage,
       defaultRoomFee,
+      hideSite,
+      stealth,
       periodFilter,
       setPeriodFilter,
       showToast,
@@ -376,13 +447,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <AppContext.Provider value={contextValue}>
       <div className="min-h-screen bg-slate-100 max-w-lg sm:max-w-xl md:max-w-2xl lg:max-w-4xl mx-auto relative shadow-2xl">
         {loading && !isPublicPage ? (
-          <div className="h-screen flex flex-col items-center justify-center gap-3">
-            <LogoMark size={56} className="animate-pulse drop-shadow-lg" />
-            <span className="text-slate-500 text-sm">加载中…</span>
-          </div>
+          stealth ? (
+            <div className="min-h-screen bg-slate-950" />
+          ) : (
+            <div className="h-screen flex flex-col items-center justify-center gap-3">
+              <LogoMark size={56} className="animate-pulse drop-shadow-lg" />
+              <span className="text-slate-500 text-sm">加载中…</span>
+            </div>
+          )
         ) : offline && !user && !isPublicPage ? (
           <div className="h-screen flex flex-col items-center justify-center gap-4 px-6 text-center">
-            <LogoMark size={48} className="opacity-40" />
+            {!stealth && <LogoMark size={48} className="opacity-40" />}
             <div className="text-sm text-slate-600">网络连接失败，请检查网络后重试</div>
             <button
               onClick={() => {
@@ -423,10 +498,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </>
         ) : !isPublicPage ? (
           // 未登录的受保护页面：等待重定向到登录页，避免先挂载页面再发 401 请求
-          <div className="h-screen flex flex-col items-center justify-center gap-3">
-            <LogoMark size={48} className="opacity-40" />
-            <span className="text-slate-500 text-sm">正在跳转登录…</span>
-          </div>
+          stealth ? (
+            <div className="min-h-screen bg-slate-950" />
+          ) : (
+            <div className="h-screen flex flex-col items-center justify-center gap-3">
+              <LogoMark size={48} className="opacity-40" />
+              <span className="text-slate-500 text-sm">正在跳转登录…</span>
+            </div>
+          )
         ) : (
           <>{children}</>
         )}

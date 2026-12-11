@@ -13,6 +13,7 @@ export const GET = withAuth(
       user: toPublicUser(user),
       players,
       defaultRoomFee: settings.defaultRoomFee,
+      hideSite: settings.hideSite,
     });
     if (user.needsExtend) {
       setDeviceCookie(res, user.deviceToken);

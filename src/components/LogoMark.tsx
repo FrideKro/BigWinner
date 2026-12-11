@@ -4,7 +4,7 @@ import React, { useId } from 'react';
  * 大赢家品牌 Logo：四方围桌 · 牌局赢家
  * 金色圆桌光环象征台面零和闭环，四席好友环绕（北席大赢家红、南席绿、东西银白，呼应红赢绿输），
  * 圆桌中央立起三尖黄金皇冠
- * 与 src/app/icon.svg（favicon/PWA）保持同一设计，改动请两处同步
+ * 与 src/assets/icon.svg（favicon/PWA）保持同一设计，改动请两处同步
  */
 export function LogoMark({
   size = 32,

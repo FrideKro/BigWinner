@@ -14,7 +14,7 @@ import { ROLE_BADGE_LABELS, ROLE_LABELS, type UserRole } from '@/lib/roles';
 import { useBodyScrollLock } from '@/lib/useBodyScrollLock';
 import { useCopyText } from '@/lib/useCopyText';
 import { useFocusTrap } from '@/lib/useFocusTrap';
-import { ChevronRight, KeyRound, Plus, LogOut, Settings, Users } from 'lucide-react';
+import { ChevronRight, EyeOff, KeyRound, Plus, LogOut, Settings, Users } from 'lucide-react';
 
 interface ManagedUser {
   id: number;
@@ -36,13 +36,26 @@ interface ConfirmState {
 }
 
 export default function ProfilePage() {
-  const { user, players, defaultRoomFee, logout, refreshUser, showToast, getAvatarImage } =
-    useApp();
+  const {
+    user,
+    players,
+    defaultRoomFee,
+    hideSite,
+    setHideSite,
+    logout,
+    refreshUser,
+    showToast,
+    getAvatarImage,
+  } = useApp();
 
   // 管理员设置：默认房费
   const [feeInput, setFeeInput] = useState(defaultRoomFee);
   const [feeSaving, setFeeSaving] = useState(false);
   const [feeErr, setFeeErr] = useState('');
+
+  // 管理员设置：隐藏站点
+  const [hideSiteSaving, setHideSiteSaving] = useState(false);
+  const [hideSiteErr, setHideSiteErr] = useState('');
 
   const { copy, fallback, clearFallback } = useCopyText();
 
@@ -145,6 +158,25 @@ export default function ProfilePage() {
       setFeeErr(err instanceof Error ? err.message : '保存失败');
     } finally {
       setFeeSaving(false);
+    }
+  }
+
+  // 切换隐藏站点
+  async function handleToggleHideSite() {
+    if (hideSiteSaving) return;
+    const nextValue = !hideSite;
+    setHideSiteErr('');
+    setHideSiteSaving(true);
+    try {
+      const res = await apiMutate<{ hideSite: boolean }>('/api/settings', 'PUT', {
+        hideSite: nextValue,
+      });
+      setHideSite(res.hideSite);
+      showToast(res.hideSite ? '已开启隐藏站点' : '已关闭隐藏站点');
+    } catch (err) {
+      setHideSiteErr(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setHideSiteSaving(false);
     }
   }
 
@@ -365,6 +397,50 @@ export default function ProfilePage() {
           {feeErr && (
             <span role="alert" className="text-sm text-rose-600 block">
               {feeErr}
+            </span>
+          )}
+        </div>
+
+        {/* 隐藏站点设置 */}
+        <div className="rounded-3xl bg-white border border-slate-100 p-5 shadow-sm space-y-2.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2">
+                <EyeOff size={15} className="text-amber-500 shrink-0" />
+                <h3 className="text-sm font-medium text-slate-800">隐藏站点</h3>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                    hideSite ? 'bg-slate-900 text-amber-300' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {hideSite ? '已开启' : '未开启'}
+                </span>
+              </div>
+              <p className="text-sm text-slate-500 leading-relaxed">
+                开启后对未登录访客隐藏站点标题、图标与清单，未登录仅显示极简登录页；管理员登录与已分享战报不受影响
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hideSite}
+              aria-label="隐藏站点"
+              disabled={hideSiteSaving}
+              onClick={handleToggleHideSite}
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition active:scale-95 disabled:opacity-50 ${
+                hideSite ? 'bg-slate-900' : 'bg-slate-200'
+              }`}
+            >
+              <span
+                className={`inline-block h-6 w-6 rounded-full bg-white shadow-sm transition-transform ${
+                  hideSite ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+          {hideSiteErr && (
+            <span role="alert" className="text-sm text-rose-600 block">
+              {hideSiteErr}
             </span>
           )}
         </div>

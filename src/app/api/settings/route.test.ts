@@ -58,24 +58,42 @@ describe('/api/settings', () => {
     mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
     mocks.getSystemSettings.mockResolvedValue({
       defaultRoomFee: 100,
+      hideSite: false,
     });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
-  it('GET 返回默认房费', async () => {
+  it('GET 返回默认房费与隐藏站点状态', async () => {
     const res = await GET(settingsReq(), { params: Promise.resolve({}) });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ defaultRoomFee: 100 });
+    expect(await res.json()).toEqual({ defaultRoomFee: 100, hideSite: false });
   });
 
   it('PUT 更新默认房费并使系统设置缓存失效', async () => {
     const res = await callPut({ defaultRoomFee: 50 });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ defaultRoomFee: 50 });
+    expect(await res.json()).toEqual({ defaultRoomFee: 50, hideSite: false });
     expect(mocks.invalidateSystemSettingsCache).toHaveBeenCalledTimes(1);
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('default_room_fee'), ['50']);
+  });
+
+  it('PUT 支持单独切换隐藏站点开关', async () => {
+    const res = await callPut({ hideSite: true });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ defaultRoomFee: 100, hideSite: true });
+    expect(mocks.invalidateSystemSettingsCache).toHaveBeenCalledTimes(1);
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('hide_site'), ['true']);
+  });
+
+  it('PUT 拒绝非布尔类型的 hideSite', async () => {
+    const res = await callPut({ hideSite: 'true' });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: '隐藏站点设置必须为布尔值' });
+    expect(mocks.query).not.toHaveBeenCalled();
   });
 
   it('PUT 拒绝负数房费', async () => {
