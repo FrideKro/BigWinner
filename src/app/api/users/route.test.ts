@@ -66,7 +66,7 @@ describe('POST /api/users', () => {
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
-  it('普通玩家免填用户名与密码：自动生成内部唯一标识、哈希落空串且不调 bcrypt', async () => {
+  it('普通玩家仅填名称即可创建：同步写入 username 与 nickname、哈希落空串且不调 bcrypt', async () => {
     mocks.hash.mockClear();
     mocks.query.mockImplementation((sql: string) => {
       if (sql.includes('LOWER(username)')) {
@@ -76,7 +76,7 @@ describe('POST /api/users', () => {
         rows: [
           {
             id: 5,
-            username: 'player_genhex123456',
+            username: '玩家一',
             nickname: '玩家一',
             role: 'PLAYER',
             avatar_color: 'red',
@@ -95,9 +95,11 @@ describe('POST /api/users', () => {
     expect(res.status).toBe(201);
     const body = await res.json();
     expect(body.user.bindToken).toBeUndefined();
+    expect(body.user.username).toBe('玩家一');
+    expect(body.user.nickname).toBe('玩家一');
     expect(mocks.hash).not.toHaveBeenCalled();
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO users'), [
-      'player_genhex123456',
+      '玩家一',
       '玩家一',
       '',
       'PLAYER',
@@ -106,21 +108,31 @@ describe('POST /api/users', () => {
     ]);
   });
 
-  it('创建管理员未填用户名返回 400', async () => {
-    const res = await POST(postReq({ nickname: '副管', role: 'ADMIN' }), {
+  it('未填玩家名称返回 400', async () => {
+    const res = await POST(postReq({ nickname: '   ', role: 'ADMIN' }), {
       params: Promise.resolve({}),
     });
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: '管理员账号必须填写登录用户名' });
+    expect(await res.json()).toEqual({ error: '玩家名称不能为空' });
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
+  it('玩家名称已存在返回 409', async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 });
+
+    const res = await POST(postReq({ nickname: '老张' }), {
+      params: Promise.resolve({}),
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: '玩家名称 "老张" 已存在' });
+  });
+
   it('管理员初始密码过短返回 400，不进入查重', async () => {
-    const res = await POST(
-      postReq({ username: 'admin2', nickname: '副管', role: 'ADMIN', password: 'abc' }),
-      { params: Promise.resolve({}) },
-    );
+    const res = await POST(postReq({ nickname: '副管', role: 'ADMIN', password: 'abc' }), {
+      params: Promise.resolve({}),
+    });
 
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: '初始密码长度至少为 4 位' });
@@ -146,7 +158,7 @@ describe('POST /api/users', () => {
         rows: [
           {
             id: 6,
-            username: 'p2',
+            username: '玩家二',
             nickname: '玩家二',
             role: 'PLAYER',
             avatar_color: 'red',
@@ -158,13 +170,13 @@ describe('POST /api/users', () => {
       });
     });
 
-    const res = await POST(postReq({ username: 'p2', nickname: '玩家二' }), {
+    const res = await POST(postReq({ nickname: '玩家二' }), {
       params: Promise.resolve({}),
     });
 
     expect(res.status).toBe(201);
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO users'), [
-      'p2',
+      '玩家二',
       '玩家二',
       '',
       'PLAYER',
@@ -183,7 +195,7 @@ describe('POST /api/users', () => {
         rows: [
           {
             id: 7,
-            username: 'tmp1',
+            username: '临时玩家',
             nickname: '临时玩家',
             role: 'TEMP_PLAYER',
             avatar_color: 'red',
@@ -197,7 +209,6 @@ describe('POST /api/users', () => {
 
     const res = await POST(
       postReq({
-        username: 'tmp1',
         nickname: '临时玩家',
         password: 'abc12345',
         role: 'TEMP_PLAYER',
@@ -210,7 +221,7 @@ describe('POST /api/users', () => {
     expect(body.user.role).toBe('TEMP_PLAYER');
     expect(mocks.hash).not.toHaveBeenCalled();
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO users'), [
-      'tmp1',
+      '临时玩家',
       '临时玩家',
       '',
       'TEMP_PLAYER',
@@ -219,7 +230,7 @@ describe('POST /api/users', () => {
     ]);
   });
 
-  it('创建管理员账号：对初始密码哈希并成功入库，响应不含 bindToken', async () => {
+  it('创建管理员账号：中文名称同步写入 username/nickname，对初始密码哈希并成功入库', async () => {
     mocks.query.mockImplementation((sql: string) => {
       if (sql.includes('LOWER(username)')) {
         return Promise.resolve({ rows: [], rowCount: 0 });
@@ -228,7 +239,7 @@ describe('POST /api/users', () => {
         rows: [
           {
             id: 9,
-            username: 'admin2',
+            username: '副管理员',
             nickname: '副管理员',
             role: 'ADMIN',
             avatar_color: 'amber',
@@ -240,18 +251,19 @@ describe('POST /api/users', () => {
       });
     });
 
-    const res = await POST(
-      postReq({ username: 'admin2', nickname: '副管理员', password: 'abc12345', role: 'ADMIN' }),
-      { params: Promise.resolve({}) },
-    );
+    const res = await POST(postReq({ nickname: '副管理员', password: 'abc12345', role: 'ADMIN' }), {
+      params: Promise.resolve({}),
+    });
 
     expect(res.status).toBe(201);
     const body = await res.json();
     expect(body.user.bindToken).toBeUndefined();
     expect(body.user.isActive).toBe(true);
+    expect(body.user.username).toBe('副管理员');
+    expect(body.user.nickname).toBe('副管理员');
     expect(mocks.hash).toHaveBeenCalledWith('abc12345', 10);
     expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO users'), [
-      'admin2',
+      '副管理员',
       '副管理员',
       '$2a$10$newhash',
       'ADMIN',

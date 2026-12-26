@@ -100,4 +100,47 @@ describe('数据库初始化', () => {
     expect(executedSql).toContain('COMMIT');
     expect(warnSpy).toHaveBeenCalled();
   });
+
+  it('启动初始化幂等将老库 username 与 nickname 不一致的记录同步为 nickname，冲突时跳过告警', async () => {
+    const client = healthyClient();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    client.query.mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (sql.includes('information_schema.tables')) return { rows: [{ exists: true }] };
+      if (sql.includes('WHERE username <> nickname')) {
+        return {
+          rows: [
+            { id: 1, username: 'admin', nickname: '管理员' },
+            { id: 2, username: 'player_abc', nickname: '张三' },
+            { id: 3, username: 'player_def', nickname: '张三' },
+          ],
+          rowCount: 3,
+        };
+      }
+      if (sql.includes('LOWER(username) = LOWER($1) AND id <> $2')) {
+        // 模拟 id=3 的「张三」已被占用
+        if (params?.[1] === 3) {
+          return { rows: [{ id: 2 }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes("role = 'ADMIN'")) return { rows: [{ id: 1 }], rowCount: 1 };
+      return { rows: [], rowCount: 0 };
+    });
+    mocks.connect.mockResolvedValueOnce(client);
+
+    await expect(ensureDbInitialized()).resolves.toBeUndefined();
+    expect(client.query).toHaveBeenCalledWith(
+      'UPDATE users SET username = $1, nickname = $1 WHERE id = $2',
+      ['管理员', 1],
+    );
+    expect(client.query).toHaveBeenCalledWith(
+      'UPDATE users SET username = $1, nickname = $1 WHERE id = $2',
+      ['张三', 2],
+    );
+    expect(client.query).not.toHaveBeenCalledWith(
+      'UPDATE users SET username = $1, nickname = $1 WHERE id = $2',
+      ['张三', 3],
+    );
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('跳过同步用户 #3'));
+  });
 });

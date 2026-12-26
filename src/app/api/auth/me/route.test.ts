@@ -106,10 +106,13 @@ describe('PATCH /api/auth/me', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
-  it('修改昵称成功（单条 UPDATE RETURNING，不再末尾二次查 getCurrentUser）', async () => {
+  it('修改名称成功（同步更新 username 与 nickname，不再末尾二次查 getCurrentUser）', async () => {
     mocks.query.mockImplementation((sql: string) => {
+      if (/LOWER\(username\) = LOWER\(\$1\) AND id != \$2/.test(sql)) {
+        return Promise.resolve({ rows: [], rowCount: 0 });
+      }
       if (/UPDATE users[\s\S]*RETURNING/.test(sql)) {
-        return Promise.resolve(updatedMeRow({ nickname: '新昵称' }));
+        return Promise.resolve(updatedMeRow({ username: '新昵称', nickname: '新昵称' }));
       }
       throw new Error(`未预期的 SQL: ${sql}`);
     });
@@ -120,14 +123,14 @@ describe('PATCH /api/auth/me', () => {
     const body = await res.json();
     expect(body.user).toEqual({
       id: 7,
-      username: 'fride',
+      username: '新昵称',
       nickname: '新昵称',
       role: 'ADMIN',
       avatarColor: 'blue',
       isActive: true,
     });
     expect(mocks.getCurrentUser).toHaveBeenCalledTimes(1);
-    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE users'), [
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('username = COALESCE($2'), [
       null,
       '新昵称',
       null,
@@ -135,6 +138,20 @@ describe('PATCH /api/auth/me', () => {
       null,
       7,
     ]);
+  });
+
+  it('修改名称已被他人占用返回 409', async () => {
+    mocks.query.mockImplementation((sql: string) => {
+      if (/LOWER\(username\) = LOWER\(\$1\) AND id != \$2/.test(sql)) {
+        return Promise.resolve({ rows: [{ id: 9 }], rowCount: 1 });
+      }
+      throw new Error(`未预期的 SQL: ${sql}`);
+    });
+
+    const res = await callPatch({ nickname: '老张' });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: '玩家名称 "老张" 已被占用' });
   });
 
   it('设置头像图片：通过 CASE 分支写 avatar_image 并递增版本号', async () => {
@@ -299,10 +316,10 @@ describe('PATCH /api/auth/me', () => {
     expect(await res.json()).toEqual({ error: '新密码长度至少为 4 位' });
   });
 
-  it('昵称为空返回 400', async () => {
+  it('名称为空返回 400', async () => {
     const res = await callPatch({ nickname: '   ' });
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: '昵称不能为空' });
+    expect(await res.json()).toEqual({ error: '玩家名称不能为空' });
   });
 });

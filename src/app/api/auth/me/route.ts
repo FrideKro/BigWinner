@@ -9,7 +9,7 @@ import {
   validateAvatarImage,
 } from '@/lib/profileValidation';
 import { clearFailures, getRateLimitState, recordFailure } from '@/lib/rateLimit';
-import { withAuth, parseJsonBody } from '../../_lib/handler';
+import { ApiError, withAuth, parseJsonBody } from '../../_lib/handler';
 import { toPublicUser, type PublicUser } from '../../_lib/shared';
 
 export const GET = withAuth(
@@ -28,7 +28,8 @@ export const GET = withAuth(
 export const PATCH = withAuth(
   async (req, user) => {
     const body = await parseJsonBody(req);
-    const nickname = body.nickname !== undefined ? String(body.nickname).trim() : undefined;
+    const rawName = body.nickname !== undefined ? body.nickname : body.username;
+    const nickname = rawName !== undefined ? String(rawName).trim() : undefined;
     const avatarColor =
       body.avatarColor !== undefined ? String(body.avatarColor).trim() : undefined;
     // 头像图片三态：undefined = 未提供（不动）；null = 清除；string = 设置
@@ -42,7 +43,7 @@ export const PATCH = withAuth(
     const newPassword = body.newPassword ? String(body.newPassword) : undefined;
 
     if (nickname !== undefined && !nickname) {
-      return NextResponse.json({ error: '昵称不能为空' }, { status: 400 });
+      return NextResponse.json({ error: '玩家名称不能为空' }, { status: 400 });
     }
 
     const lengthError = validateProfileLengths({ nickname, avatarColor });
@@ -98,6 +99,15 @@ export const PATCH = withAuth(
     ) {
       // 密码与资料合并为单条 UPDATE ... RETURNING，省去结尾再查一次 getCurrentUser()
       const updatedRow = await withTransaction(async (client) => {
+        if (nickname !== undefined) {
+          const dup = await client.query(
+            `SELECT id FROM users WHERE LOWER(username) = LOWER($1) AND id != $2`,
+            [nickname, user.id],
+          );
+          if ((dup.rowCount ?? 0) > 0) {
+            throw new ApiError(409, `玩家名称 "${nickname}" 已被占用`);
+          }
+        }
         const res = await client.query<{
           id: number;
           username: string;
@@ -108,6 +118,7 @@ export const PATCH = withAuth(
         }>(
           `UPDATE users
            SET password_hash = COALESCE($1, password_hash),
+               username = COALESCE($2, username),
                nickname = COALESCE($2, nickname),
                avatar_color = COALESCE($3, avatar_color),
                avatar_image = CASE WHEN $4::boolean THEN $5 ELSE avatar_image END,
@@ -131,6 +142,11 @@ export const PATCH = withAuth(
           ]);
         }
         return res.rows[0];
+      }).catch((error: unknown) => {
+        if ((error as { code?: string }).code === '23505') {
+          throw new ApiError(409, `玩家名称 "${nickname ?? ''}" 已被占用`);
+        }
+        throw error;
       });
       if (updatedRow) {
         updatedUser = {

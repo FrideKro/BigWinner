@@ -209,6 +209,44 @@ async function runInitialization(): Promise<void> {
       );
     }
 
+    // 历史数据平滑迁移：合并「显示昵称」与「登录用户名」为统一名称后，
+    // 将老库中 username <> nickname 的记录幂等同步为 username = nickname，支持直接用显示名称登录；
+    // 若历史数据存在重名冲突则跳过并告警，避免阻断启动
+    const mismatchedRes = await client.query<{
+      id: number;
+      username: string;
+      nickname: string;
+    }>(`SELECT id, username, nickname FROM users WHERE username <> nickname ORDER BY id ASC`);
+    for (const row of mismatchedRes.rows) {
+      const targetName = row.nickname.trim();
+      if (!targetName) continue;
+      const conflictRes = await client.query<{ id: number }>(
+        `SELECT id FROM users WHERE LOWER(username) = LOWER($1) AND id <> $2 LIMIT 1`,
+        [targetName, row.id],
+      );
+      if ((conflictRes.rowCount ?? 0) > 0) {
+        console.warn(
+          `⚠️ 跳过同步用户 #${row.id}（原账号 ${row.username}）：名称 "${targetName}" 已被其他玩家占用`,
+        );
+        continue;
+      }
+      await client.query(`SAVEPOINT sp_sync_username`);
+      try {
+        await client.query(`UPDATE users SET username = $1, nickname = $1 WHERE id = $2`, [
+          targetName,
+          row.id,
+        ]);
+        await client.query(`RELEASE SAVEPOINT sp_sync_username`);
+      } catch (syncErr: unknown) {
+        await client.query(`ROLLBACK TO SAVEPOINT sp_sync_username`);
+        await client.query(`RELEASE SAVEPOINT sp_sync_username`);
+        console.warn(
+          `⚠️ 同步用户 #${row.id} 名称 "${targetName}" 失败：`,
+          syncErr instanceof Error ? syncErr.message : syncErr,
+        );
+      }
+    }
+
     // 初始化默认房费设置
     const defaultRoomFee = parseInt(process.env.DEFAULT_ROOM_FEE || '100', 10);
     await client.query(
@@ -236,8 +274,11 @@ async function runInitialization(): Promise<void> {
     // 检查是否存在管理员账号，不存在则自动创建初始管理员
     const adminCheck = await client.query(`SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1`);
     if (adminCheck.rowCount === 0) {
-      const adminUsername = (process.env.ADMIN_USERNAME || 'admin').trim();
-      const adminNickname = (process.env.ADMIN_NICKNAME || '管理员').trim();
+      const adminName = (
+        process.env.ADMIN_USERNAME ||
+        process.env.ADMIN_NICKNAME ||
+        'admin'
+      ).trim();
       const adminPassword = process.env.ADMIN_PASSWORD || 'admin@123456';
       if (!process.env.ADMIN_PASSWORD) {
         console.warn(
@@ -251,18 +292,18 @@ async function runInitialization(): Promise<void> {
       //（全站 500）。先按 LOWER 口径查重，命中则告警跳过（对齐下方 DEV_ADMIN 的处理方式）
       const nameConflict = await client.query<{ id: number }>(
         `SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1`,
-        [adminUsername],
+        [adminName],
       );
       if ((nameConflict.rowCount ?? 0) > 0) {
         console.warn(
-          `⚠️ 已存在同名账号 ${adminUsername}，跳过初始管理员创建（请更换 ADMIN_USERNAME 或人工调整该账号角色）`,
+          `⚠️ 已存在同名账号 ${adminName}，跳过初始管理员创建（请更换 ADMIN_USERNAME 或人工调整该账号角色）`,
         );
       } else {
         await client.query(
           `INSERT INTO users (username, nickname, password_hash, role, avatar_color, is_active)
            VALUES ($1, $2, $3, 'ADMIN', 'amber', TRUE)
            ON CONFLICT (username) DO UPDATE SET role = 'ADMIN'`,
-          [adminUsername, adminNickname, passwordHash],
+          [adminName, adminName, passwordHash],
         );
       }
     }
@@ -296,7 +337,7 @@ async function runInitialization(): Promise<void> {
           await client.query(
             `INSERT INTO users (username, nickname, password_hash, role, avatar_color, is_active)
              VALUES ($1, $2, $3, 'ADMIN', 'amber', TRUE)`,
-            [devUsername, '开发调试', devHash],
+            [devUsername, devUsername, devHash],
           );
           console.warn(`🔧 开发调试管理员已创建：${devUsername}（仅非生产环境生效）`);
         } else if (existingRes.rows[0].role === 'ADMIN') {

@@ -26,11 +26,11 @@ export async function POST(req: NextRequest) {
       }
       throw error;
     }
-    const username = String(body.username || '').trim();
+    const username = String(body.username ?? body.nickname ?? body.name ?? '').trim();
     const password = String(body.password || '');
 
     if (!username || !password) {
-      return NextResponse.json({ error: '请输入账号和密码' }, { status: 400 });
+      return NextResponse.json({ error: '请输入用户名和密码' }, { status: 400 });
     }
 
     // 三键限流：账号+IP（5 次）+ 账号全局（10 次）防伪造 x-forwarded-for 轮换绕过，
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
     // 超长账号或密码不进数据库与 bcrypt，直接计入失败并返回 401，防超大字符串 CPU DoS
     if (username.length > MAX_USERNAME_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
       recordAllFailures();
-      return NextResponse.json({ error: '账号或密码错误' }, { status: 401 });
+      return NextResponse.json({ error: '用户名或密码错误' }, { status: 401 });
     }
 
     const userRes = await query<{
@@ -92,13 +92,13 @@ export async function POST(req: NextRequest) {
     if (!user || user.role !== 'ADMIN' || !user.password_hash) {
       await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
       recordAllFailures();
-      return NextResponse.json({ error: '账号或密码错误' }, { status: 401 });
+      return NextResponse.json({ error: '用户名或密码错误' }, { status: 401 });
     }
 
     const valid = await bcrypt.compare(password, user.password_hash);
     if (!valid) {
       recordAllFailures();
-      return NextResponse.json({ error: '账号或密码错误' }, { status: 401 });
+      return NextResponse.json({ error: '用户名或密码错误' }, { status: 401 });
     }
 
     if (!user.is_active) {

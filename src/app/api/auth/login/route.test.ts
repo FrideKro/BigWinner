@@ -94,7 +94,7 @@ describe('POST /api/auth/login', () => {
     const res = await POST(loginReq('nouser', 'pw'));
 
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: '账号或密码错误' });
+    expect(await res.json()).toEqual({ error: '用户名或密码错误' });
   });
 
   it('密码错误返回 401 并计入限流', async () => {
@@ -110,7 +110,7 @@ describe('POST /api/auth/login', () => {
   it('超长账号或密码直接返回 401，不进数据库与 bcrypt', async () => {
     const resLongPw = await POST(loginReq('fride', 'p'.repeat(73)));
     expect(resLongPw.status).toBe(401);
-    expect(await resLongPw.json()).toEqual({ error: '账号或密码错误' });
+    expect(await resLongPw.json()).toEqual({ error: '用户名或密码错误' });
 
     const resLongUser = await POST(loginReq('u'.repeat(65), '123456'));
     expect(resLongUser.status).toBe(401);
@@ -134,6 +134,21 @@ describe('POST /api/auth/login', () => {
     expect(mocks.setDeviceCookie).toHaveBeenCalledTimes(1);
   });
 
+  it('支持中文用户名登录成功', async () => {
+    clearFailures('login:ip:老张:');
+    clearFailures('login:user:老张');
+    mocks.query.mockResolvedValue(userRow({ username: '老张', nickname: '老张' }));
+    mocks.compare.mockResolvedValue(true);
+
+    const res = await POST(loginReq('老张', 'correct'));
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.user.username).toBe('老张');
+    expect(body.user.nickname).toBe('老张');
+    expect(mocks.query).toHaveBeenCalledWith(expect.stringContaining('LOWER(username)'), ['老张']);
+  });
+
   it('非管理员账号禁止登录：比对假哈希后统一返回 401，防角色枚举', async () => {
     mocks.query.mockResolvedValue(userRow({ role: 'PLAYER' }));
     mocks.compare.mockClear();
@@ -141,7 +156,7 @@ describe('POST /api/auth/login', () => {
     const res = await POST(loginReq('player1', 'correct'));
 
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: '账号或密码错误' });
+    expect(await res.json()).toEqual({ error: '用户名或密码错误' });
     expect(mocks.compare).toHaveBeenCalledTimes(1);
     expect(mocks.createDeviceSession).not.toHaveBeenCalled();
   });
@@ -164,7 +179,7 @@ describe('POST /api/auth/login', () => {
     const res = await POST(loginReq('nopassuser', 'anypassword'));
 
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: '账号或密码错误' });
+    expect(await res.json()).toEqual({ error: '用户名或密码错误' });
     // 不与真实密码哈希比对，但与账号不存在路径一样比对假哈希，防计时侧信道
     expect(mocks.compare).toHaveBeenCalledTimes(1);
     expect(mocks.createDeviceSession).not.toHaveBeenCalled();

@@ -62,7 +62,6 @@ export default function ProfilePage() {
 
   // 新增玩家弹窗
   const [showAddUser, setShowAddUser] = useState(false);
-  const [newUsername, setNewUsername] = useState('');
   const [newNickname, setNewNickname] = useState('');
   const [newInitPassword, setNewInitPassword] = useState('');
   const [newRole, setNewRole] = useState<UserRole>('PLAYER');
@@ -72,7 +71,6 @@ export default function ProfilePage() {
 
   // 编辑玩家弹窗
   const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);
-  const [editUsername, setEditUsername] = useState('');
   const [editNickname, setEditNickname] = useState('');
   const [editPassword, setEditPassword] = useState('');
   const [editColor, setEditColor] = useState('red');
@@ -98,10 +96,10 @@ export default function ProfilePage() {
   // 玩家列表直接复用 AppShell 的 bootstrap 数据，不再单独请求
   const managedUsers = useMemo<ManagedUser[]>(() => {
     return players
-      .filter((p) => p.username && p.role)
+      .filter((p) => p.role)
       .map((p) => ({
         id: p.id,
-        username: p.username as string,
+        username: p.username ?? p.nickname,
         nickname: p.nickname,
         role: p.role as UserRole,
         avatarColor: p.avatarColor,
@@ -197,7 +195,6 @@ export default function ProfilePage() {
   // 打开编辑玩家弹窗
   function handleStartEdit(u: ManagedUser) {
     setEditingUser(u);
-    setEditUsername(u.username);
     setEditNickname(u.nickname);
     setEditPassword('');
     setEditColor(u.avatarColor || 'red');
@@ -221,20 +218,14 @@ export default function ProfilePage() {
     setEditErr('');
 
     if (!editNickname.trim()) {
-      setEditErr('显示昵称不能为空');
+      setEditErr('玩家名称不能为空');
       return;
     }
-    if (editRole === 'ADMIN') {
-      if (!editUsername.trim()) {
-        setEditErr('管理员账号必须填写登录用户名');
+    if (editRole === 'ADMIN' && editPassword) {
+      const passwordError = validatePassword(editPassword, '新密码');
+      if (passwordError) {
+        setEditErr(passwordError);
         return;
-      }
-      if (editPassword) {
-        const passwordError = validatePassword(editPassword, '新密码');
-        if (passwordError) {
-          setEditErr(passwordError);
-          return;
-        }
       }
     }
 
@@ -246,11 +237,8 @@ export default function ProfilePage() {
         role: editRole,
         isActive: editIsActive,
       };
-      if (editRole === 'ADMIN') {
-        payload.username = editUsername.trim();
-        if (editPassword) {
-          payload.password = editPassword;
-        }
+      if (editRole === 'ADMIN' && editPassword) {
+        payload.password = editPassword;
       }
       if (editAvatarImage !== undefined) {
         payload.avatarImage = editAvatarImage;
@@ -272,32 +260,25 @@ export default function ProfilePage() {
     e.preventDefault();
     setAddErr('');
     if (!newNickname.trim()) {
-      setAddErr('请填写显示昵称');
+      setAddErr('请填写玩家名称');
       return;
     }
-    if (newRole === 'ADMIN') {
-      if (!newUsername.trim()) {
-        setAddErr('管理员账号必须填写登录用户名');
+    if (newRole === 'ADMIN' && newInitPassword) {
+      const passwordError = validatePassword(newInitPassword, '初始密码');
+      if (passwordError) {
+        setAddErr(passwordError);
         return;
-      }
-      if (newInitPassword) {
-        const passwordError = validatePassword(newInitPassword, '初始密码');
-        if (passwordError) {
-          setAddErr(passwordError);
-          return;
-        }
       }
     }
     setAddSaving(true);
     try {
       await apiMutate('/api/users', 'POST', {
-        ...(newRole === 'ADMIN' ? { username: newUsername.trim(), password: newInitPassword } : {}),
+        ...(newRole === 'ADMIN' ? { password: newInitPassword } : {}),
         nickname: newNickname.trim(),
         role: newRole,
         avatarColor: newColor,
       });
       setShowAddUser(false);
-      setNewUsername('');
       setNewNickname('');
       setNewInitPassword('');
       setNewRole('PLAYER');
@@ -331,7 +312,6 @@ export default function ProfilePage() {
                 {user ? ROLE_LABELS[user.role] : '玩家'}
               </span>
             </div>
-            <p className="text-xs text-slate-300/80 mt-0.5 truncate">账号：{user?.username}</p>
           </div>
         </div>
 
@@ -547,7 +527,7 @@ export default function ProfilePage() {
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5 truncate">
                           {u.role === 'ADMIN'
-                            ? `账号：${u.username} · 已登录设备 ${u.deviceCount ?? 0} 台`
+                            ? `已登录设备 ${u.deviceCount ?? 0} 台`
                             : u.role === 'TEMP_PLAYER'
                               ? '临时玩家 · 不进排行榜'
                               : '普通玩家'}
@@ -591,63 +571,47 @@ export default function ProfilePage() {
       >
         {editingUser && (
           <form onSubmit={handleSaveEdit} className="space-y-3">
-            {editRole === 'ADMIN' && (
-              <>
-                <div>
-                  <label htmlFor="edit-username" className="text-sm text-slate-500 mb-1 block">
-                    登录用户名
-                  </label>
-                  <input
-                    id="edit-username"
-                    type="text"
-                    value={editUsername}
-                    onChange={(e) => setEditUsername(e.target.value)}
-                    autoComplete="off"
-                    className="w-full px-3 py-2.5 min-h-11 rounded-2xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label htmlFor="edit-password" className="text-sm text-slate-500">
-                      修改密码（不改请留空）
-                    </label>
-                    {editingUser.role === 'ADMIN' && (
-                      <button
-                        type="button"
-                        onClick={() => handleResetPassword(editingUser)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:text-amber-800 cursor-pointer"
-                      >
-                        <KeyRound size={12} />
-                        随机重置
-                      </button>
-                    )}
-                  </div>
-                  <PasswordInput
-                    id="edit-password"
-                    value={editPassword}
-                    onChange={setEditPassword}
-                    placeholder="新密码（至少 4 位，不改请留空）"
-                    autoComplete="new-password"
-                    className="w-full px-3 py-2.5 min-h-11 rounded-2xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                  />
-                </div>
-              </>
-            )}
-
             <div>
               <label htmlFor="edit-nickname" className="text-sm text-slate-500 mb-1 block">
-                显示昵称
+                玩家名称
               </label>
               <input
                 id="edit-nickname"
                 type="text"
                 value={editNickname}
                 onChange={(e) => setEditNickname(e.target.value)}
-                autoComplete="nickname"
+                autoComplete="username"
                 className="w-full px-3 py-2.5 min-h-11 rounded-2xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
               />
             </div>
+
+            {editRole === 'ADMIN' && (
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="edit-password" className="text-sm text-slate-500">
+                    修改密码（不改请留空）
+                  </label>
+                  {editingUser.role === 'ADMIN' && (
+                    <button
+                      type="button"
+                      onClick={() => handleResetPassword(editingUser)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:text-amber-800 cursor-pointer"
+                    >
+                      <KeyRound size={12} />
+                      随机重置
+                    </button>
+                  )}
+                </div>
+                <PasswordInput
+                  id="edit-password"
+                  value={editPassword}
+                  onChange={setEditPassword}
+                  placeholder="新密码（至少 4 位，不改请留空）"
+                  autoComplete="new-password"
+                  className="w-full px-3 py-2.5 min-h-11 rounded-2xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              </div>
+            )}
 
             <div>
               <span className="text-sm text-slate-500 mb-1.5 block">头像图片</span>
@@ -769,7 +733,7 @@ export default function ProfilePage() {
         <form onSubmit={handleCreateUser} className="space-y-3">
           <div>
             <label htmlFor="add-nickname" className="text-sm text-slate-500 mb-1 block">
-              显示昵称
+              玩家名称
             </label>
             <input
               id="add-nickname"
@@ -777,7 +741,7 @@ export default function ProfilePage() {
               value={newNickname}
               onChange={(e) => setNewNickname(e.target.value)}
               placeholder="如：老张"
-              autoComplete="nickname"
+              autoComplete="username"
               className="w-full px-3 py-2.5 min-h-11 rounded-2xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
             />
           </div>
@@ -816,36 +780,19 @@ export default function ProfilePage() {
           </div>
 
           {newRole === 'ADMIN' && (
-            <>
-              <div>
-                <label htmlFor="add-username" className="text-sm text-slate-500 mb-1 block">
-                  登录用户名
-                </label>
-                <input
-                  id="add-username"
-                  type="text"
-                  value={newUsername}
-                  onChange={(e) => setNewUsername(e.target.value)}
-                  placeholder="如：laozhang"
-                  autoComplete="off"
-                  className="w-full px-3 py-2.5 min-h-11 rounded-2xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="add-password" className="text-sm text-slate-500 mb-1 block">
-                  初始密码（可留空）
-                </label>
-                <PasswordInput
-                  id="add-password"
-                  value={newInitPassword}
-                  onChange={setNewInitPassword}
-                  autoComplete="new-password"
-                  placeholder="留空可在创建后通过「重置密码」生成"
-                  className="w-full px-3 py-2.5 min-h-11 rounded-2xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-                />
-              </div>
-            </>
+            <div>
+              <label htmlFor="add-password" className="text-sm text-slate-500 mb-1 block">
+                初始密码（可留空）
+              </label>
+              <PasswordInput
+                id="add-password"
+                value={newInitPassword}
+                onChange={setNewInitPassword}
+                autoComplete="new-password"
+                placeholder="留空可在创建后通过「重置密码」生成"
+                className="w-full px-3 py-2.5 min-h-11 rounded-2xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+            </div>
           )}
 
           {addErr && (
@@ -926,7 +873,7 @@ export default function ProfilePage() {
       <ConfirmDialog
         open={confirmLogout}
         title="确认退出当前管理员账号？"
-        message="退出后需要重新输入账号和密码登录。"
+        message="退出后需要重新输入用户名和密码登录。"
         confirmText="退出登录"
         danger
         onConfirm={() => {

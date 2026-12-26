@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { query, generateToken } from '@/lib/db';
+import { query } from '@/lib/db';
 import { validatePassword, validateProfileLengths } from '@/lib/profileValidation';
 import { parseUserRole, type UserRole } from '@/lib/roles';
 import { withAuth, parseJsonBody } from '../_lib/handler';
@@ -17,8 +17,8 @@ export const GET = withAuth(
 export const POST = withAuth(
   async (req) => {
     const body = await parseJsonBody(req);
-    const rawUsername = String(body.username || '').trim();
-    const nickname = String(body.nickname || '').trim();
+    // 玩家名称与登录用户名合并为单一字段（优先取 nickname，兼容旧调用仅传 username）
+    const name = String(body.nickname ?? body.username ?? '').trim();
     const password = String(body.password || '');
     // 角色三选一：ADMIN / PLAYER / TEMP_PLAYER，非法值一律 400
     const parsedRole = parseUserRole(body.role);
@@ -36,19 +36,12 @@ export const POST = withAuth(
       isActive = body.isActive;
     }
 
-    if (!nickname) {
-      return NextResponse.json({ error: '显示昵称不能为空' }, { status: 400 });
+    if (!name) {
+      return NextResponse.json({ error: '玩家名称不能为空' }, { status: 400 });
     }
-    if (role === 'ADMIN' && !rawUsername) {
-      return NextResponse.json({ error: '管理员账号必须填写登录用户名' }, { status: 400 });
-    }
-
-    // 非管理员玩家无法登录系统，未填用户名时生成内部唯一标识，保持表约束兼容
-    const username = rawUsername || `player_${generateToken(6)}`;
 
     const lengthError = validateProfileLengths({
-      username: rawUsername ? username : undefined,
-      nickname,
+      nickname: name,
       avatarColor,
     });
     if (lengthError) {
@@ -65,11 +58,9 @@ export const POST = withAuth(
       passwordHash = await bcrypt.hash(password, 10);
     }
 
-    const existing = await query(`SELECT id FROM users WHERE LOWER(username) = LOWER($1)`, [
-      username,
-    ]);
+    const existing = await query(`SELECT id FROM users WHERE LOWER(username) = LOWER($1)`, [name]);
     if ((existing.rowCount ?? 0) > 0) {
-      return NextResponse.json({ error: `登录账号 "${username}" 已存在` }, { status: 409 });
+      return NextResponse.json({ error: `玩家名称 "${name}" 已存在` }, { status: 409 });
     }
 
     let insertRes;
@@ -86,12 +77,12 @@ export const POST = withAuth(
         `INSERT INTO users (username, nickname, password_hash, role, avatar_color, is_active)
          VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id, username, nickname, role, avatar_color, is_active, created_at`,
-        [username, nickname, passwordHash, role, avatarColor, isActive],
+        [name, name, passwordHash, role, avatarColor, isActive],
       );
     } catch (error) {
       // 应用层查重与插入之间的并发窗口由 LOWER(username) 唯一索引兜底，转换为友好 409
       if ((error as { code?: string }).code === '23505') {
-        return NextResponse.json({ error: `登录账号 "${username}" 已存在` }, { status: 409 });
+        return NextResponse.json({ error: `玩家名称 "${name}" 已存在` }, { status: 409 });
       }
       throw error;
     }

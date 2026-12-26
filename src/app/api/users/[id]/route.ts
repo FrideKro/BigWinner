@@ -21,8 +21,9 @@ export const PATCH = withAuth<{ id: string }>(
 
     const body = await parseJsonBody(req);
 
-    const nickname = body.nickname !== undefined ? String(body.nickname).trim() : undefined;
-    const username = body.username !== undefined ? String(body.username).trim() : undefined;
+    // 玩家名称与登录用户名合并为单一字段（优先取 nickname，兼容旧调用仅传 username）
+    const rawName = body.nickname !== undefined ? body.nickname : body.username;
+    const name = rawName !== undefined ? String(rawName).trim() : undefined;
     // 角色三选一：ADMIN / PLAYER / TEMP_PLAYER，非法值一律 400（不静默回落 PLAYER）
     let role: UserRole | undefined;
     if (body.role !== undefined) {
@@ -62,13 +63,10 @@ export const PATCH = withAuth<{ id: string }>(
     const passwordToSet = resetPasswordValue ?? newPassword;
     const revokeDevices = Boolean(body.revokeDevices);
 
-    if (username !== undefined && !username) {
-      return NextResponse.json({ error: '用户名不能为空' }, { status: 400 });
+    if (name !== undefined && !name) {
+      return NextResponse.json({ error: '玩家名称不能为空' }, { status: 400 });
     }
-    if (nickname !== undefined && !nickname) {
-      return NextResponse.json({ error: '昵称不能为空' }, { status: 400 });
-    }
-    const lengthError = validateProfileLengths({ username, nickname, avatarColor });
+    const lengthError = validateProfileLengths({ nickname: name, avatarColor });
     if (lengthError) {
       return NextResponse.json({ error: lengthError }, { status: 400 });
     }
@@ -100,13 +98,13 @@ export const PATCH = withAuth<{ id: string }>(
         throw new ApiError(400, '仅管理员账号支持设置或重置密码');
       }
 
-      if (username !== undefined) {
+      if (name !== undefined) {
         const dup = await client.query(
           `SELECT id FROM users WHERE LOWER(username) = LOWER($1) AND id != $2`,
-          [username, targetId],
+          [name, targetId],
         );
         if ((dup.rowCount ?? 0) > 0) {
-          throw new ApiError(409, `登录账号 "${username}" 已被占用`);
+          throw new ApiError(409, `玩家名称 "${name}" 已被占用`);
         }
       }
 
@@ -187,20 +185,13 @@ export const PATCH = withAuth<{ id: string }>(
       }>(
         `UPDATE users
          SET username = COALESCE($1, username),
-             nickname = COALESCE($2, nickname),
-             role = COALESCE($3, role),
-             avatar_color = COALESCE($4, avatar_color),
-             is_active = COALESCE($5, is_active)
-         WHERE id = $6
+             nickname = COALESCE($1, nickname),
+             role = COALESCE($2, role),
+             avatar_color = COALESCE($3, avatar_color),
+             is_active = COALESCE($4, is_active)
+         WHERE id = $5
          RETURNING id, username, nickname, role, avatar_color, avatar_version, is_active, created_at`,
-        [
-          username ?? null,
-          nickname ?? null,
-          role ?? null,
-          avatarColor ?? null,
-          isActive ?? null,
-          targetId,
-        ],
+        [name ?? null, role ?? null, avatarColor ?? null, isActive ?? null, targetId],
       );
 
       if (updatedRes.rowCount === 0) {
@@ -210,7 +201,7 @@ export const PATCH = withAuth<{ id: string }>(
     }).catch((error: unknown) => {
       // 应用层查重与更新之间的并发窗口由 LOWER(username) 唯一索引兜底，转换为友好 409
       if ((error as { code?: string }).code === '23505') {
-        throw new ApiError(409, `登录账号 "${username ?? ''}" 已被占用`);
+        throw new ApiError(409, `玩家名称 "${name ?? ''}" 已被占用`);
       }
       throw error;
     });

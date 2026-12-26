@@ -179,24 +179,23 @@ bigwinner.example.com {
 
 所有配置通过环境变量传入，完整注释见 [`.env.example`](.env.example)。
 
-| 变量               | 默认值                 | 说明                                                                               |
-| ------------------ | ---------------------- | ---------------------------------------------------------------------------------- |
-| `DB_HOST`          | `127.0.0.1`            | 数据库地址（`docker compose` 默认为 `db`）                                         |
-| `DB_PORT`          | `5432`                 | 数据库端口                                                                         |
-| `DB_NAME`          | `big_winner`           | 数据库名                                                                           |
-| `DB_USER`          | `big_winner`           | 数据库用户                                                                         |
-| `DB_PASSWORD`      | 空                     | 数据库密码（`docker compose` 默认为 `big_winner`，生产环境建议修改）               |
-| `DB_SSLMODE`       | `disable`              | `disable` / `require` / `verify-ca` / `verify-full`                                |
-| `DATABASE_URL`     | 空                     | 设置后优先使用此连接串，忽略上面的 `DB_*`                                          |
-| `ADMIN_USERNAME`   | `admin`                | 初始管理员账号（仅首次初始化生效）                                                 |
-| `ADMIN_NICKNAME`   | `管理员`               | 初始管理员昵称（仅首次初始化生效）                                                 |
-| `ADMIN_PASSWORD`   | `admin@123456`         | 初始管理员密码（仅首次初始化生效）                                                 |
-| `DEFAULT_ROOM_FEE` | `100`                  | 单场默认房费（仅首次初始化生效，之后在应用内修改）                                 |
-| `COOKIE_SECURE`    | `false`                | Cookie 是否带 `Secure` 标记，HTTPS 部署设为 `true`                                 |
-| `TRUST_PROXY`      | `false`                | 是否信任 `X-Forwarded-For`（单层可信 Nginx/Caddy 反代设为 `true`，直连保持 false） |
-| `APP_PORT`         | `3000`                 | 宿主机映射端口（仅 docker compose 使用）                                           |
-| `IMAGE_NAME`       | `localhost/big-winner` | 仓库自带 compose 与部署脚本使用的镜像名，官方镜像填 `ghcr.io/fridekro/bigwinner`   |
-| `IMAGE_TAG`        | `latest`               | 镜像版本（仅 docker compose 与部署脚本使用）                                       |
+| 变量               | 默认值                 | 说明                                                                                  |
+| ------------------ | ---------------------- | ------------------------------------------------------------------------------------- |
+| `DB_HOST`          | `127.0.0.1`            | 数据库地址（`docker compose` 默认为 `db`）                                            |
+| `DB_PORT`          | `5432`                 | 数据库端口                                                                            |
+| `DB_NAME`          | `big_winner`           | 数据库名                                                                              |
+| `DB_USER`          | `big_winner`           | 数据库用户                                                                            |
+| `DB_PASSWORD`      | 空                     | 数据库密码（`docker compose` 默认为 `big_winner`，生产环境建议修改）                  |
+| `DB_SSLMODE`       | `disable`              | `disable` / `require` / `verify-ca` / `verify-full`                                   |
+| `DATABASE_URL`     | 空                     | 设置后优先使用此连接串，忽略上面的 `DB_*`                                             |
+| `ADMIN_USERNAME`   | `admin`                | 初始管理员名称（支持中文，与显示名称一致；仅首次初始化生效，兼容旧 `ADMIN_NICKNAME`） |
+| `ADMIN_PASSWORD`   | `admin@123456`         | 初始管理员密码（仅首次初始化生效）                                                    |
+| `DEFAULT_ROOM_FEE` | `100`                  | 单场默认房费（仅首次初始化生效，之后在应用内修改）                                    |
+| `COOKIE_SECURE`    | `false`                | Cookie 是否带 `Secure` 标记，HTTPS 部署设为 `true`                                    |
+| `TRUST_PROXY`      | `false`                | 是否信任 `X-Forwarded-For`（单层可信 Nginx/Caddy 反代设为 `true`，直连保持 false）    |
+| `APP_PORT`         | `3000`                 | 宿主机映射端口（仅 docker compose 使用）                                              |
+| `IMAGE_NAME`       | `localhost/big-winner` | 仓库自带 compose 与部署脚本使用的镜像名，官方镜像填 `ghcr.io/fridekro/bigwinner`      |
+| `IMAGE_TAG`        | `latest`               | 镜像版本（仅 docker compose 与部署脚本使用）                                          |
 
 ## 本地开发
 

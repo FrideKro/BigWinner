@@ -32,7 +32,7 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
     if (!username.trim() || !password) {
-      setError('请输入账号和密码');
+      setError('请输入用户名和密码');
       return;
     }
 
@@ -88,7 +88,7 @@ export default function LoginPage() {
               htmlFor="login-username"
               className="text-sm font-medium text-slate-400 block mb-1.5"
             >
-              账号
+              用户名
             </label>
             <div className="relative">
               <User
@@ -103,7 +103,7 @@ export default function LoginPage() {
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="账号"
+                placeholder="用户名"
                 className="w-full pl-11 pr-4 py-3 bg-slate-800/80 border border-white/10 rounded-2xl text-base text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400/60"
               />
             </div>

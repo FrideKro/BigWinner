@@ -20,11 +20,11 @@ describe('validateProfileLengths', () => {
   });
 
   it('账号超过 64 个字符时报错', () => {
-    expect(validateProfileLengths({ username: 'a'.repeat(65) })).toContain('登录账号');
+    expect(validateProfileLengths({ username: 'a'.repeat(65) })).toContain('玩家名称');
   });
 
   it('昵称超过 64 个字符时报错', () => {
-    expect(validateProfileLengths({ nickname: '昵'.repeat(65) })).toContain('昵称');
+    expect(validateProfileLengths({ nickname: '昵'.repeat(65) })).toContain('玩家名称');
   });
 
   it('头像色超过 32 个字符时报错', () => {

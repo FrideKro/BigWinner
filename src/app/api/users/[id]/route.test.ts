@@ -376,7 +376,7 @@ describe('PATCH /api/users/[id]', () => {
     expect(await res.json()).toEqual({ error: '玩家不存在' });
   });
 
-  it('用户名被占用返回 409', async () => {
+  it('玩家名称被占用返回 409', async () => {
     mockSql([
       { match: /SELECT id, role FROM users/, result: currentUserRow(2, 'ADMIN') },
       {
@@ -385,10 +385,10 @@ describe('PATCH /api/users/[id]', () => {
       },
     ]);
 
-    const res = await callPatch(2, { username: 'taken' });
+    const res = await callPatch(2, { nickname: '老张' });
 
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: '登录账号 "taken" 已被占用' });
+    expect(await res.json()).toEqual({ error: '玩家名称 "老张" 已被占用' });
   });
 
   it('并发改名撞唯一索引（23505）转换为 409 而非 500', async () => {
@@ -408,10 +408,10 @@ describe('PATCH /api/users/[id]', () => {
       },
     ]);
 
-    const res = await callPatch(2, { username: 'race' });
+    const res = await callPatch(2, { nickname: 'race' });
 
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: '登录账号 "race" 已被占用' });
+    expect(await res.json()).toEqual({ error: '玩家名称 "race" 已被占用' });
   });
 
   it('isActive 传非布尔值返回 400，不进入事务', async () => {
