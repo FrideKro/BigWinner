@@ -8,6 +8,8 @@ import { LogoMark } from '@/components/LogoMark';
 import { TrendChart, TrendPoint } from '@/components/TrendChart';
 import { ErrorState } from '@/components/ErrorState';
 import { AchievementsStrip, PlayerAchievementBadges } from '@/components/AchievementBadges';
+import { PullToRefresh } from '@/components/PullToRefresh';
+import { SegmentedControl } from '@/components/SegmentedControl';
 import { ApiError, apiGet, isAbortError } from '@/lib/apiClient';
 import {
   formatDateTime,
@@ -15,8 +17,9 @@ import {
   formatShareExpiryDate,
   getAmountColorClass,
 } from '@/lib/format';
+import { haptic } from '@/lib/haptics';
 import type { Achievement, LeaderboardItem } from '@/app/api/_lib/statsAgg';
-import { Sparkles, Trophy, ListOrdered, BarChart3 } from 'lucide-react';
+import { Sparkles, Trophy, ListOrdered, BarChart3, Coins } from 'lucide-react';
 
 // 免登录分享页：凭 /s/{code} 查看指定时间段的实时数据，只读、无登录态依赖
 // 数据来自公开接口 /api/s/[code]，404/410 展示失效态
@@ -266,12 +269,12 @@ export default function SharePage() {
 
   const loadingSkeleton = (
     <div className="space-y-4" aria-busy="true" aria-label="加载中">
-      <div className="h-40 rounded-3xl bg-slate-200 animate-pulse" />
-      <div className="space-y-2">
+      <div className="h-44 rounded-3xl skeleton-shimmer" />
+      <div className="space-y-2.5">
         {[1, 2, 3].map((i) => (
           <div
             key={i}
-            className="h-16 rounded-2xl bg-white border border-slate-100 animate-pulse"
+            className="h-[72px] rounded-2xl bg-white border border-slate-200/60 skeleton-shimmer"
           />
         ))}
       </div>
@@ -279,62 +282,76 @@ export default function SharePage() {
   );
 
   return (
-    <div className="px-4 pt-4 pb-12 space-y-4">
-      {/* 分享头部（隐身模式下待校验通过拿到 meta 后再渲染品牌头，避免探测泄露） */}
-      {(!stealth || meta) && (
-        <div className="flex items-center gap-2.5">
-          <LogoMark size={44} className="h-11 w-11 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-medium text-slate-900 tracking-tight truncate">
-              大赢家 · 战绩分享
-            </h1>
-            <p className="text-xs text-slate-500 truncate">
-              {meta
-                ? `${meta.periodLabel} ｜ ${meta.expiresAt ? `有效期至 ${formatShareExpiryDate(meta.expiresAt) ?? ''}` : '永久有效'}`
-                : '加载中…'}
-            </p>
+    <PullToRefresh
+      onRefresh={() =>
+        fetchTabData(meta ? tab : null, { userId: tab === 'stats' ? statsUserId : undefined })
+      }
+    >
+      <div className="px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(3rem,env(safe-area-inset-bottom))] space-y-4">
+        {/* 分享头部（隐身模式下待校验通过拿到 meta 后再渲染品牌头，避免探测泄露） */}
+        {(!stealth || meta) && (
+          <div className="flex items-center gap-2.5">
+            <LogoMark size={44} className="h-11 w-11 shrink-0 drop-shadow-sm" />
+            <div className="min-w-0 flex-1">
+              <h1 className="text-lg font-medium text-slate-900 tracking-tight truncate">
+                大赢家 · 战绩分享
+              </h1>
+              <p className="text-xs text-slate-500 truncate">
+                {meta
+                  ? `${meta.periodLabel} ｜ ${meta.expiresAt ? `有效期至 ${formatShareExpiryDate(meta.expiresAt) ?? ''}` : '永久有效'}`
+                  : '加载中…'}
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* 内容模块切换（仅多模块时显示） */}
-      {meta && meta.contentScope.length > 1 && (
-        <div className="flex items-center gap-1 p-1 bg-slate-200 rounded-2xl">
-          {TAB_OPTIONS.filter((o) => meta.contentScope.includes(o.key)).map((o) => (
-            <button
-              key={o.key}
-              onClick={() => switchTab(o.key)}
-              aria-pressed={tab === o.key}
-              className={`flex-1 min-h-10 py-2 text-sm font-medium rounded-xl flex items-center justify-center gap-1.5 transition ${
-                tab === o.key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-              }`}
-            >
-              <o.icon size={15} />
-              <span>{o.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
+        {/* 内容模块切换（吸顶毛玻璃，仅多模块时显示） */}
+        {meta && meta.contentScope.length > 1 && (
+          <div className="sticky top-[env(safe-area-inset-top)] z-20 -mx-1 px-1 py-1 bg-[#f6f5f2]/85 backdrop-blur-md">
+            <SegmentedControl
+              options={TAB_OPTIONS.filter((o) => meta.contentScope.includes(o.key)).map((o) => ({
+                value: o.key,
+                label: o.label,
+                icon: o.icon,
+              }))}
+              value={tab}
+              onChange={switchTab}
+              ariaLabel="分享内容切换"
+            />
+          </div>
+        )}
 
-      {error && !loading ? (
-        <ErrorState
-          message={error}
-          onRetry={() =>
-            // meta 为空说明首载就失败（tab 状态不可信），不带 tab 参数走服务端默认模块
-            fetchTabData(meta ? tab : null, { userId: tab === 'stats' ? statsUserId : undefined })
-          }
-        />
-      ) : loading ? (
-        loadingSkeleton
-      ) : (
-        <>
-          {tab === 'board' && boardData && renderBoard(boardData)}
-          {tab === 'games' && renderGames()}
-          {tab === 'stats' && statsData && renderStats(statsData)}
-        </>
-      )}
-    </div>
+        {error && !loading ? (
+          <ErrorState
+            message={error}
+            onRetry={() =>
+              // meta 为空说明首载就失败（tab 状态不可信），不带 tab 参数走服务端默认模块
+              fetchTabData(meta ? tab : null, { userId: tab === 'stats' ? statsUserId : undefined })
+            }
+          />
+        ) : loading ? (
+          loadingSkeleton
+        ) : (
+          <>
+            {tab === 'board' && boardData && renderBoard(boardData)}
+            {tab === 'games' && renderGames()}
+            {tab === 'stats' && statsData && renderStats(statsData)}
+          </>
+        )}
+      </div>
+    </PullToRefresh>
   );
+
+  const canJumpToStats = Boolean(meta?.contentScope.includes('stats'));
+
+  function jumpToPlayerStats(userId: number) {
+    if (!canJumpToStats) return;
+    haptic('light');
+    setTab('stats');
+    setStatsUserId(userId);
+    setError('');
+    void fetchTabData('stats', { userId });
+  }
 
   function renderBoard(data: BoardData) {
     const { summary } = data;
@@ -344,50 +361,91 @@ export default function SharePage() {
 
     return (
       <div className="space-y-4">
-        {/* 黑金核心概览卡片：头号赢家为主视觉（只读） */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-amber-950 p-4 xs:p-5 text-white shadow-xl border border-amber-900/40">
-          <div className="absolute top-0 right-0 translate-x-4 -translate-y-4 w-32 h-32 rounded-full bg-amber-500/10 blur-2xl pointer-events-none" />
+        {/* 黑金核心概览卡片：头号赢家为主视觉 */}
+        <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0b101d] via-[#151c2e] to-[#2c1d0e] p-4 xs:p-5 text-white shadow-gold-glow ring-1 ring-inset ring-amber-400/25">
+          <div className="absolute -top-8 -right-8 w-36 h-36 rounded-full bg-amber-500/20 blur-3xl pointer-events-none" />
 
           {topWinner ? (
-            <div className="relative flex items-center gap-3">
-              <PlayerAvatar
-                nickname={topWinner.nickname}
-                color={topWinner.avatarColor}
-                size="lg"
-                isBigWinner
-                src={avatars[String(topWinner.userId)]}
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 text-xs font-medium text-amber-300/90">
-                  <Sparkles size={12} className="text-amber-400 shrink-0" />
-                  <span className="truncate">{meta?.periodLabel}头号赢家</span>
+            canJumpToStats ? (
+              <button
+                type="button"
+                onClick={() => jumpToPlayerStats(topWinner.userId)}
+                className="relative flex w-full items-center gap-3.5 text-left active:opacity-90 transition cursor-pointer"
+              >
+                <div className="p-0.5 rounded-full bg-gradient-to-br from-amber-200 via-amber-400 to-amber-600 shadow-lg shrink-0">
+                  <PlayerAvatar
+                    nickname={topWinner.nickname}
+                    color={topWinner.avatarColor}
+                    size="lg"
+                    isBigWinner
+                    src={avatars[String(topWinner.userId)]}
+                  />
                 </div>
-                <div className="text-xl font-medium text-amber-100 mt-0.5 truncate">
-                  {topWinner.nickname}
+                <div className="min-w-0 flex-1">
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/25 text-xs font-medium text-amber-200">
+                    <Sparkles size={11} className="text-amber-300 shrink-0" />
+                    <span className="truncate">{meta?.periodLabel}头号赢家</span>
+                  </div>
+                  <div className="text-xl font-medium text-amber-50 mt-1 truncate">
+                    {topWinner.nickname}
+                  </div>
+                  <div className="text-xs text-slate-300/80 mt-0.5">
+                    胜率 <span className="font-bold tabular-nums">{topWinner.winRate}%</span> ｜ 👑
+                    大赢家{' '}
+                    <span className="font-bold tabular-nums">{topWinner.bigWinnerCount}</span> 次
+                  </div>
                 </div>
-                <div className="text-xs text-slate-400 mt-1 tabular-nums">
-                  胜率 {topWinner.winRate}% ｜ 👑大赢家 {topWinner.bigWinnerCount} 次
+                <div className="shrink-0">
+                  <span className="text-2xl xs:text-[26px] font-black tabular-nums text-rose-400">
+                    {formatSignedAmount(topWinner.netAmount)}
+                  </span>
+                </div>
+              </button>
+            ) : (
+              <div className="relative flex items-center gap-3.5">
+                <div className="p-0.5 rounded-full bg-gradient-to-br from-amber-200 via-amber-400 to-amber-600 shadow-lg shrink-0">
+                  <PlayerAvatar
+                    nickname={topWinner.nickname}
+                    color={topWinner.avatarColor}
+                    size="lg"
+                    isBigWinner
+                    src={avatars[String(topWinner.userId)]}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/25 text-xs font-medium text-amber-200">
+                    <Sparkles size={11} className="text-amber-300 shrink-0" />
+                    <span className="truncate">{meta?.periodLabel}头号赢家</span>
+                  </div>
+                  <div className="text-xl font-medium text-amber-50 mt-1 truncate">
+                    {topWinner.nickname}
+                  </div>
+                  <div className="text-xs text-slate-300/80 mt-0.5">
+                    胜率 <span className="font-bold tabular-nums">{topWinner.winRate}%</span> ｜ 👑
+                    大赢家{' '}
+                    <span className="font-bold tabular-nums">{topWinner.bigWinnerCount}</span> 次
+                  </div>
+                </div>
+                <div className="shrink-0">
+                  <span className="text-2xl xs:text-[26px] font-black tabular-nums text-rose-400">
+                    {formatSignedAmount(topWinner.netAmount)}
+                  </span>
                 </div>
               </div>
-              <div className="shrink-0">
-                <span className="text-xl xs:text-2xl font-black tabular-nums text-rose-400">
-                  {formatSignedAmount(topWinner.netAmount)}
-                </span>
-              </div>
-            </div>
+            )
           ) : (
-            <div className="relative flex items-center gap-3 py-1">
-              <div className="w-12 h-12 shrink-0 rounded-full bg-white/5 border border-dashed border-white/20 flex items-center justify-center text-xl">
+            <div className="relative flex items-center gap-3.5 py-1.5">
+              <div className="w-12 h-12 shrink-0 rounded-full bg-white/5 border border-dashed border-amber-300/30 flex items-center justify-center text-xl">
                 👑
               </div>
               <div className="min-w-0">
-                <div className="text-base text-slate-300 truncate">头号赢家虚位以待</div>
-                <div className="text-xs text-slate-500 mt-0.5">该时间段暂无胜负记录</div>
+                <div className="text-base text-slate-200 truncate">头号赢家虚位以待</div>
+                <div className="text-xs text-slate-400 mt-0.5">该时间段暂无胜负记录</div>
               </div>
             </div>
           )}
 
-          <div className="relative flex items-center justify-between mt-4 pt-3 border-t border-white/10 text-xs text-slate-400">
+          <div className="relative flex items-center justify-between mt-4 pt-3 border-t border-white/10 text-xs text-slate-300/90">
             <span>
               共{' '}
               <span className="text-sm font-bold text-white tabular-nums">
@@ -395,9 +453,10 @@ export default function SharePage() {
               </span>{' '}
               场
             </span>
-            <span>
-              🤖 房费池{' '}
-              <span className="text-sm font-bold text-amber-400/90 tabular-nums">
+            <span className="inline-flex items-center gap-1">
+              <Coins size={13} className="text-amber-400 shrink-0" />
+              <span>房费池</span>
+              <span className="text-sm font-bold text-amber-300 tabular-nums">
                 +{summary.totalRoomFee}
               </span>
             </span>
@@ -409,87 +468,119 @@ export default function SharePage() {
           <AchievementsStrip
             achievements={data.achievements}
             getAvatarImage={(userId) => avatars[String(userId)] ?? null}
+            onSelectUser={canJumpToStats ? jumpToPlayerStats : undefined}
           />
         )}
 
-        {/* 排行榜列表（只读） */}
-        <div className="space-y-2">
+        {/* 排行榜列表 */}
+        <div className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-sm font-medium text-slate-500 tracking-wider">
-              玩家战绩排行榜 ({leaderboard.length})
+            <h2 className="text-sm font-medium text-slate-600 tracking-wide">
+              玩家战绩排行榜（<span className="tabular-nums">{leaderboard.length}</span>）
             </h2>
           </div>
 
           {leaderboard.length === 0 ? (
-            <div className="h-36 rounded-2xl bg-white border border-dashed border-slate-200 flex items-center justify-center text-slate-500 text-sm">
+            <div className="h-36 rounded-3xl bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-500 text-sm">
               该时间段暂无战绩记录
             </div>
           ) : (
-            leaderboard.map((player) => (
-              <div
-                key={player.userId}
-                className="flex items-center justify-between p-3.5 rounded-2xl bg-white border border-slate-100 shadow-sm"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-5 shrink-0 text-center text-xs font-black text-slate-500">
-                    {/* 榜单渲染前已过滤 0 记录玩家，rank 恒有效 */}
-                    {player.rank === 1
-                      ? '🥇'
-                      : player.rank === 2
-                        ? '🥈'
-                        : player.rank === 3
-                          ? '🥉'
-                          : player.rank}
-                  </div>
-
-                  <PlayerAvatar
-                    nickname={player.nickname}
-                    color={player.avatarColor}
-                    size="md"
-                    isBigWinner={player.bigWinnerCount > 0 && player.rank === 1}
-                    src={avatars[String(player.userId)]}
-                  />
-
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-base font-medium text-slate-900 truncate">
-                        {player.nickname}
-                      </span>
-                      {player.bigWinnerCount > 0 && (
-                        <span className="shrink-0 text-xs text-amber-600 font-medium flex items-center">
-                          👑x{player.bigWinnerCount}
-                        </span>
+            leaderboard.map((player) => {
+              const isTop1 = player.rank === 1;
+              const rankBadgeClass =
+                player.rank === 1
+                  ? 'bg-gradient-to-br from-amber-300 to-amber-500 text-slate-950 shadow-sm'
+                  : player.rank === 2
+                    ? 'bg-gradient-to-br from-slate-200 to-slate-400 text-slate-900 shadow-sm'
+                    : player.rank === 3
+                      ? 'bg-gradient-to-br from-orange-200 to-amber-600 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-500';
+              const rowContent = (
+                <>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-xs ${rankBadgeClass}`}
+                    >
+                      {player.rank === 1 ? (
+                        '🥇'
+                      ) : player.rank === 2 ? (
+                        '🥈'
+                      ) : player.rank === 3 ? (
+                        '🥉'
+                      ) : (
+                        <span className="font-bold tabular-nums">{player.rank}</span>
                       )}
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5 truncate">
-                      {/* 数值定宽右对齐使各行固定文案纵向对齐；列宽按常见最大值设定，
-                          避免整行超出移动端可用宽度被 truncate 截断 */}
-                      <span className="inline-block min-w-5 text-right tabular-nums">
-                        {player.gamesPlayed}
-                      </span>
-                      场｜胜率
-                      <span className="inline-block min-w-7 text-right tabular-nums">
-                        {player.winRate}
-                      </span>
-                      %｜场均
-                      <span className="inline-block min-w-8 text-right tabular-nums">
-                        {formatSignedAmount(player.avgAmount)}
-                      </span>
+
+                    <PlayerAvatar
+                      nickname={player.nickname}
+                      color={player.avatarColor}
+                      size="md"
+                      isBigWinner={player.bigWinnerCount > 0 && player.rank === 1}
+                      src={avatars[String(player.userId)]}
+                    />
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-base font-medium text-slate-900 truncate">
+                          {player.nickname}
+                        </span>
+                        {player.bigWinnerCount > 0 && (
+                          <span className="shrink-0 text-xs text-amber-600 font-medium flex items-center">
+                            👑
+                            <span className="tabular-nums">x{player.bigWinnerCount}</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 truncate">
+                        <span className="inline-block min-w-5 text-right tabular-nums">
+                          {player.gamesPlayed}
+                        </span>
+                        场｜胜率
+                        <span className="inline-block min-w-7 text-right tabular-nums">
+                          {player.winRate}
+                        </span>
+                        %｜场均
+                        <span className="inline-block min-w-8 text-right tabular-nums">
+                          {formatSignedAmount(player.avgAmount)}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="text-right shrink-0 pl-2">
-                  <div
-                    className={`text-base font-black tracking-tight tabular-nums ${getAmountColorClass(
-                      player.netAmount,
-                    )}`}
-                  >
-                    {formatSignedAmount(player.netAmount)}
+                  <div className="text-right shrink-0 pl-2">
+                    <span
+                      className={`text-lg font-black tracking-tight tabular-nums ${getAmountColorClass(
+                        player.netAmount,
+                      )}`}
+                    >
+                      {formatSignedAmount(player.netAmount)}
+                    </span>
                   </div>
+                </>
+              );
+
+              const rowClass = `flex w-full items-center justify-between p-3.5 rounded-2xl border shadow-card text-left ${
+                isTop1
+                  ? 'bg-gradient-to-r from-amber-50/70 via-white to-white border-amber-200/80'
+                  : 'bg-white border-slate-200/60'
+              }`;
+
+              return canJumpToStats ? (
+                <button
+                  type="button"
+                  key={player.userId}
+                  onClick={() => jumpToPlayerStats(player.userId)}
+                  className={`${rowClass} active:scale-[0.985] transition cursor-pointer`}
+                >
+                  {rowContent}
+                </button>
+              ) : (
+                <div key={player.userId} className={rowClass}>
+                  {rowContent}
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
@@ -500,26 +591,28 @@ export default function SharePage() {
     return (
       <div className="space-y-3">
         {games.length === 0 ? (
-          <div className="h-44 rounded-2xl bg-white border border-dashed border-slate-200 flex items-center justify-center text-slate-500 text-sm">
+          <div className="h-44 rounded-3xl bg-white border border-dashed border-slate-300 flex items-center justify-center text-slate-500 text-sm">
             该时间段暂无场次流水
           </div>
         ) : (
           games.map((game) => (
             <div
               key={game.id}
-              className="p-4 rounded-3xl bg-white border border-slate-100 shadow-sm space-y-3"
+              className="overflow-hidden rounded-3xl bg-white border border-slate-200/70 shadow-card"
             >
-              {/* 单场头部：时间 + 房费 + 备注 */}
-              <div className="space-y-1.5 pb-2 border-b border-slate-100">
-                <div className="text-xs xs:text-sm font-medium text-slate-800">
+              {/* 单场头部：与主站流水页对齐的票据质感浅暖顶栏 */}
+              <div className="px-4 py-3 bg-[#faf8f4] border-b border-slate-100 space-y-1.5">
+                <div className="text-sm font-medium text-slate-900 tabular-nums">
                   {formatDateTime(game.playedAt)}
                 </div>
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-medium text-xs border border-amber-200">
-                    🤖 房费 +{game.roomFee}
+                  <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 font-medium text-xs border border-amber-200/80">
+                    <Coins size={12} className="text-amber-600" />
+                    <span>房费</span>
+                    <span className="font-bold tabular-nums">+{game.roomFee}</span>
                   </span>
                   {game.note && (
-                    <span className="min-w-0 truncate px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs">
+                    <span className="min-w-0 truncate px-2.5 py-0.5 rounded-full bg-white border border-slate-200/70 text-slate-600 text-xs">
                       {game.note}
                     </span>
                   )}
@@ -527,14 +620,14 @@ export default function SharePage() {
               </div>
 
               {/* 本场玩家网格 */}
-              <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
+              <div className="p-3.5 grid grid-cols-1 xs:grid-cols-2 gap-2">
                 {game.records.map((r) => (
                   <div
                     key={r.userId}
-                    className={`flex items-center justify-between gap-2 p-2 rounded-xl border ${
+                    className={`flex items-center justify-between gap-2 p-2.5 rounded-2xl border ${
                       r.isBigWinner
-                        ? 'bg-amber-50/60 border-amber-200'
-                        : 'bg-slate-50 border-slate-100'
+                        ? 'bg-gradient-to-r from-amber-50/90 to-amber-50/40 border-amber-300/80'
+                        : 'bg-slate-50/80 border-slate-100'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -545,12 +638,12 @@ export default function SharePage() {
                         isBigWinner={r.isBigWinner}
                         src={avatars[String(r.userId)]}
                       />
-                      <span className="text-sm truncate font-medium text-slate-700">
+                      <span className="text-sm truncate font-medium text-slate-800">
                         {r.nickname}
                       </span>
                     </div>
                     <span
-                      className={`shrink-0 text-sm font-black tabular-nums ${getAmountColorClass(r.amount)}`}
+                      className={`shrink-0 text-base font-black tracking-tight tabular-nums ${getAmountColorClass(r.amount)}`}
                     >
                       {formatSignedAmount(r.amount)}
                     </span>
@@ -627,12 +720,21 @@ export default function SharePage() {
               return (
                 <button
                   key={p.userId}
-                  onClick={() => selectStatsPlayer(p.userId)}
+                  type="button"
+                  onClick={(e) => {
+                    haptic('light');
+                    e.currentTarget.scrollIntoView?.({
+                      inline: 'center',
+                      block: 'nearest',
+                      behavior: 'smooth',
+                    });
+                    selectStatsPlayer(p.userId);
+                  }}
                   aria-pressed={isSelected}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border shrink-0 transition ${
+                  className={`flex items-center gap-1.5 pl-1.5 pr-3 py-1.5 min-h-11 rounded-full border shrink-0 transition active:scale-95 cursor-pointer ${
                     isSelected
-                      ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
-                      : 'bg-white border-slate-200 text-slate-700'
+                      ? 'bg-slate-900 border-slate-900 text-amber-100 shadow-sm'
+                      : 'bg-white border-slate-200/80 text-slate-700'
                   }`}
                 >
                   <PlayerAvatar
@@ -650,7 +752,7 @@ export default function SharePage() {
 
         {/* 个人面板 + 走势图 */}
         {personalStats ? (
-          <div className="rounded-3xl bg-white border border-slate-100 p-5 shadow-sm space-y-4">
+          <div className="rounded-3xl bg-white border border-slate-200/70 p-5 shadow-card space-y-4">
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-3 min-w-0">
                 <PlayerAvatar

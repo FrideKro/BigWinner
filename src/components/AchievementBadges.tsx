@@ -22,31 +22,33 @@ function AchievementValue({ type, value }: { type: AchievementType; value: numbe
   );
 }
 
-/** 双卡成就条：单场最高 / 最长连胜的全群纪录保持者（可并列），布局参照头号赢家卡片 */
+/** 双卡成就条：单场最高 / 最长连胜的全群纪录保持者（可并列） */
 export function AchievementsStrip({
   achievements,
   getAvatarImage,
+  onSelectUser,
 }: {
   achievements: Achievement[];
   /** userId → 自定义头像图片；不传或返回 null 时落字母主题色头像 */
   getAvatarImage?: (userId: number) => string | null;
+  /** 可选：点击纪录保持者跳转到个人走势页 */
+  onSelectUser?: (userId: number) => void;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-2 gap-2.5">
       {achievements.map((a) => {
         const meta = ACHIEVEMENT_META[a.type];
         if (a.holders.length === 0) {
-          // 虚位以待：参照头号赢家空态，虚线圆占位
           return (
             <div
               key={a.type}
-              className="p-3 rounded-2xl bg-white border border-amber-100 shadow-sm flex items-center gap-2.5"
+              className="p-3 rounded-2xl bg-gradient-to-b from-amber-50/70 to-white border border-amber-200/60 shadow-card flex items-center gap-2.5"
             >
-              <div className="w-12 h-12 shrink-0 rounded-full bg-amber-50 border border-dashed border-amber-200 flex items-center justify-center text-xl">
+              <div className="w-10 h-10 shrink-0 rounded-full bg-amber-50 border border-dashed border-amber-300/80 flex items-center justify-center text-lg">
                 {meta.icon}
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-medium text-amber-600 truncate">{meta.name}</div>
+                <div className="text-xs font-medium text-amber-700 truncate">{meta.name}</div>
                 <div className="text-sm text-slate-400 mt-0.5 truncate">虚位以待</div>
               </div>
             </div>
@@ -55,23 +57,49 @@ export function AchievementsStrip({
         return (
           <div
             key={a.type}
-            className="p-3 rounded-2xl bg-white border border-amber-100 shadow-sm space-y-2"
+            className="p-3 rounded-2xl bg-gradient-to-b from-amber-50/70 to-white border border-amber-200/70 shadow-card space-y-2"
           >
-            {a.holders.map((h) => (
-              <div key={h.userId} className="flex items-center gap-2.5 min-w-0">
-                <PlayerAvatar
-                  nickname={h.nickname}
-                  color={h.avatarColor}
-                  size="md"
-                  src={getAvatarImage?.(h.userId) ?? null}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium text-amber-600 truncate">{meta.name}</div>
-                  <div className="text-base text-slate-900 mt-0.5 truncate">{h.nickname}</div>
+            {a.holders.map((h) => {
+              const content = (
+                <>
+                  <PlayerAvatar
+                    nickname={h.nickname}
+                    color={h.avatarColor}
+                    size="md"
+                    src={getAvatarImage?.(h.userId) ?? null}
+                  />
+                  <div className="min-w-0 flex-1 text-left">
+                    <div className="text-xs font-medium text-amber-700 truncate flex items-center gap-0.5">
+                      <span className="leading-none">{meta.icon}</span>
+                      <span className="truncate">{meta.name}</span>
+                    </div>
+                    <div className="text-base font-medium text-slate-900 mt-0.5 truncate">
+                      {h.nickname}
+                    </div>
+                  </div>
+                  <AchievementValue type={a.type} value={h.value} />
+                </>
+              );
+
+              if (onSelectUser) {
+                return (
+                  <button
+                    key={h.userId}
+                    type="button"
+                    onClick={() => onSelectUser(h.userId)}
+                    className="flex w-full items-center gap-2 min-w-0 active:opacity-80 transition cursor-pointer"
+                  >
+                    {content}
+                  </button>
+                );
+              }
+
+              return (
+                <div key={h.userId} className="flex items-center gap-2 min-w-0">
+                  {content}
                 </div>
-                <AchievementValue type={a.type} value={h.value} />
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
       })}
@@ -94,7 +122,7 @@ export function PlayerAchievementBadges({
       {owned.map((a) => (
         <span
           key={a.type}
-          className="px-2 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-medium text-amber-700 flex items-center gap-1"
+          className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-xs font-medium text-amber-800 flex items-center gap-1"
         >
           <span className="leading-none">{ACHIEVEMENT_META[a.type].icon}</span>
           <span>{ACHIEVEMENT_META[a.type].name}</span>

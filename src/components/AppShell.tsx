@@ -21,6 +21,7 @@ import {
   type PeriodFilterValue,
 } from './PeriodFilterBar';
 import { apiGet, invalidateApiCache, isAbortError } from '@/lib/apiClient';
+import { haptic } from '@/lib/haptics';
 import type { UserRole } from '@/lib/roles';
 import {
   avatarMapFromCache,
@@ -274,6 +275,12 @@ export function AppShell({
 
   const logout = useCallback(async () => {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations?.()
+        .then((regs) => regs.forEach((r) => void r.unregister()))
+        .catch(() => {});
+    }
     invalidateApiCache();
     setUser(null);
     setPlayers([]);
@@ -366,14 +373,47 @@ export function AppShell({
     }
   }, [user]);
 
-  // 客户端 <head> 隐身同步：登录/登出或切换隐藏站点后立即同步标题、图标与清单，
-  // 避免 SPA 跳转后浏览器标签页残留站点名称或未恢复图标
+  // 响应 PWA 桌面长按快捷方式「记一局」(/?action=record)
   useEffect(() => {
+    if (loading || user?.role !== 'ADMIN' || pathname !== '/') return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') === 'record') {
+      setEditorOpen(true);
+      void loadBootstrap({ force: true, silent: true });
+      window.history.replaceState(null, '', '/');
+    }
+  }, [loading, user, pathname, loadBootstrap]);
+
+  // 生产环境静默注册轻量静态资源 Service Worker（仅加速 /_next/static/*，不拦截业务与隐身资源）
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'production' || !user) return;
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }, [user]);
+
+  // 客户端 <head> 隐身与状态栏色同步：登录/登出或切换隐藏站点后立即同步标题、图标、清单与 theme-color
+  useEffect(() => {
+    const themeColor = stealth || pathname === '/login' ? '#020617' : '#f6f5f2';
+    let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!themeMeta) {
+      themeMeta = document.createElement('meta');
+      themeMeta.name = 'theme-color';
+      document.head.appendChild(themeMeta);
+    }
+    themeMeta.content = themeColor;
+
     if (stealth) {
       if (!pathname.startsWith('/s/')) {
         document.title = '';
       }
       document.querySelectorAll(STEALTH_HEAD_SELECTOR).forEach((el) => el.remove());
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker
+          .getRegistrations?.()
+          .then((regs) => regs.forEach((r) => void r.unregister()))
+          .catch(() => {});
+      }
       return;
     }
 
@@ -445,18 +485,18 @@ export function AppShell({
 
   return (
     <AppContext.Provider value={contextValue}>
-      <div className="min-h-screen bg-slate-100 max-w-lg sm:max-w-xl md:max-w-2xl lg:max-w-4xl mx-auto relative shadow-2xl">
+      <div className="min-h-dvh bg-[#f6f5f2] max-w-lg sm:max-w-xl md:max-w-2xl lg:max-w-4xl mx-auto relative md:shadow-2xl md:border-x md:border-slate-200/70">
         {loading && !isPublicPage ? (
           stealth ? (
-            <div className="min-h-screen bg-slate-950" />
+            <div className="min-h-dvh bg-slate-950" />
           ) : (
-            <div className="h-screen flex flex-col items-center justify-center gap-3">
+            <div className="h-dvh flex flex-col items-center justify-center gap-3">
               <LogoMark size={56} className="animate-pulse drop-shadow-lg" />
               <span className="text-slate-500 text-sm">加载中…</span>
             </div>
           )
         ) : offline && !user && !isPublicPage ? (
-          <div className="h-screen flex flex-col items-center justify-center gap-4 px-6 text-center">
+          <div className="h-dvh flex flex-col items-center justify-center gap-4 px-6 text-center">
             {!stealth && <LogoMark size={48} className="opacity-40" />}
             <div className="text-sm text-slate-600">网络连接失败，请检查网络后重试</div>
             <button
@@ -465,7 +505,7 @@ export function AppShell({
                 setLoading(true);
                 void loadBootstrap();
               }}
-              className="min-h-11 px-6 rounded-xl bg-slate-900 text-white text-sm font-medium active:scale-[0.98] transition"
+              className="min-h-11 px-6 rounded-xl bg-slate-900 text-white text-sm font-medium active:scale-[0.98] transition cursor-pointer"
             >
               重新连接
             </button>
@@ -475,22 +515,28 @@ export function AppShell({
             {offline && (
               <div
                 role="status"
-                className="sticky top-0 z-30 border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm text-amber-800"
+                className="sticky top-0 z-30 border-b border-amber-200 bg-amber-50/95 backdrop-blur px-4 py-2 text-center text-sm text-amber-800 pt-[max(0.5rem,env(safe-area-inset-top))]"
               >
                 网络连接异常，当前显示上次数据
               </div>
             )}
-            <main className="pb-24 md:pb-28">{children}</main>
+            <main className="pt-[env(safe-area-inset-top)] pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-28">
+              {children}
+            </main>
             <BottomNav
               pathname={pathname}
               isAdmin={user.role === 'ADMIN'}
-              onRecordClick={openGameEditor}
+              onRecordClick={() => {
+                haptic('medium');
+                openGameEditor();
+              }}
             />
             {user.role === 'ADMIN' && editorOpen && (
               <GameEditorModal
                 open
                 players={players}
                 defaultRoomFee={defaultRoomFee}
+                getAvatarImage={getAvatarImage}
                 onClose={() => setEditorOpen(false)}
                 onSaved={handleGameSaved}
               />
@@ -499,9 +545,9 @@ export function AppShell({
         ) : !isPublicPage ? (
           // 未登录的受保护页面：等待重定向到登录页，避免先挂载页面再发 401 请求
           stealth ? (
-            <div className="min-h-screen bg-slate-950" />
+            <div className="min-h-dvh bg-slate-950" />
           ) : (
-            <div className="h-screen flex flex-col items-center justify-center gap-3">
+            <div className="h-dvh flex flex-col items-center justify-center gap-3">
               <LogoMark size={48} className="opacity-40" />
               <span className="text-slate-500 text-sm">正在跳转登录…</span>
             </div>
@@ -523,19 +569,28 @@ function NavLink({
 }: {
   href: string;
   label: string;
-  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
   active: boolean;
 }) {
   return (
     <Link
       href={href}
       aria-current={active ? 'page' : undefined}
-      className={`flex-1 flex flex-col items-center justify-center py-1 gap-0.5 transition ${
-        active ? 'text-red-600' : 'text-slate-500'
+      onClick={() => {
+        if (!active) haptic('light');
+      }}
+      className={`flex-1 flex flex-col items-center justify-center min-h-11 py-1 gap-0.5 rounded-2xl transition-all duration-150 active:scale-95 ${
+        active ? 'text-red-600' : 'text-slate-500 hover:text-slate-800'
       }`}
     >
-      <Icon size={19} strokeWidth={active ? 2.5 : 2} />
-      <span className={`text-xs ${active ? 'font-medium' : ''}`}>{label}</span>
+      <div
+        className={`flex items-center justify-center px-3 py-1 rounded-full transition-all duration-200 ${
+          active ? 'bg-red-500/10 -translate-y-0.5' : ''
+        }`}
+      >
+        <Icon size={19} strokeWidth={active ? 2.4 : 1.9} />
+      </div>
+      <span className="text-xs font-medium leading-none">{label}</span>
     </Link>
   );
 }
@@ -550,8 +605,8 @@ function BottomNav({
   onRecordClick: () => void;
 }) {
   return (
-    <nav className="fixed bottom-0 md:bottom-5 left-1/2 -translate-x-1/2 w-full max-w-lg md:max-w-2xl bg-white/95 backdrop-blur border-t md:border md:border-slate-200/70 z-40 pb-[env(safe-area-inset-bottom)] md:pb-0 md:rounded-3xl md:shadow-xl md:shadow-slate-900/10">
-      <div className="flex items-center justify-between h-14 md:h-16 px-2 md:px-4">
+    <nav className="fixed inset-x-0 bottom-0 z-40 pointer-events-none px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:pb-5">
+      <div className="pointer-events-auto mx-auto w-full max-w-md md:max-w-xl rounded-[26px] bg-white/90 backdrop-blur-xl border border-slate-200/80 shadow-float px-2 h-[60px] md:h-16 flex items-center justify-between gap-0.5">
         <NavLink href="/" label="总榜" icon={Trophy} active={pathname === '/'} />
         <NavLink
           href="/games"
@@ -561,15 +616,16 @@ function BottomNav({
         />
 
         {isAdmin && (
-          <div className="flex-1 flex flex-col items-center justify-center relative -top-3">
+          <div className="flex-1 flex flex-col items-center justify-center relative -mt-5">
             <button
+              type="button"
               onClick={onRecordClick}
               aria-label="记一局"
-              className="h-12 w-12 p-3 rounded-full bg-gradient-to-tr from-amber-500 via-rose-600 to-red-600 text-white flex items-center justify-center shadow-lg shadow-red-500/35 border-4 border-white active:scale-90 transition-transform"
+              className="h-[50px] w-[50px] rounded-full bg-gradient-to-br from-amber-500 via-red-600 to-rose-700 text-white flex items-center justify-center shadow-[0_8px_20px_-4px_rgba(220,38,38,0.5)] ring-[3px] ring-white active:scale-90 transition-transform cursor-pointer"
             >
-              <Plus size={24} strokeWidth={3} />
+              <Plus size={24} strokeWidth={2.75} />
             </button>
-            <span className="text-xs font-medium text-red-600 mt-0.5">记一局</span>
+            <span className="text-xs font-medium text-red-600 mt-0.5 leading-none">记一局</span>
           </div>
         )}
 

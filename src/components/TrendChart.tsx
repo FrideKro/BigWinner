@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatSignedAmount } from '@/lib/format';
+import { haptic } from '@/lib/haptics';
 
 export interface TrendPoint {
   index: number;
@@ -134,15 +135,22 @@ export function TrendChart({ data }: TrendChartProps) {
   const activePoint =
     selectedIdx !== null && data[selectedIdx] ? data[selectedIdx] : data[data.length - 1];
 
-  // 在折线上按横坐标就近选中，支持手指横向拖动查看每一场；索引未变时不触发重渲染
+  // 在折线上按横坐标就近选中，支持手指横向拖动查看每一场；索引变化时触发轻量触觉刻度感
   function selectNearest(clientX: number) {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return;
     const x = ((clientX - rect.left) / rect.width) * width;
     const ratio = (x - padLeft) / plotW;
     const idx = Math.max(0, Math.min(data.length - 1, Math.round(ratio * data.length) - 1));
-    setSelectedIdx((prev) => (prev === idx ? prev : idx));
+    setSelectedIdx((prev) => {
+      if (prev === idx) return prev;
+      haptic('light');
+      return idx;
+    });
   }
+
+  const activeIdx = selectedIdx ?? data.length - 1;
+  const activeCoord = coords[activeIdx] ?? coords[coords.length - 1];
 
   return (
     <div className="space-y-2.5">
@@ -150,43 +158,48 @@ export function TrendChart({ data }: TrendChartProps) {
       {activePoint && (
         <div
           aria-live="polite"
-          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs"
+          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-[#0f172a] to-[#1e1b18] text-white text-xs shadow-sm border border-amber-400/20"
         >
-          <div className="flex items-center gap-2 truncate">
-            <span className="text-amber-400 font-medium whitespace-nowrap">
-              第{activePoint.index}场 ({activePoint.dateLabel})
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-amber-300 font-medium whitespace-nowrap">
+              第<span className="tabular-nums font-bold">{activePoint.index}</span>场（
+              {activePoint.dateLabel}）
             </span>
             {activePoint.isBigWinner && (
-              <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-xs">
-                👑大赢家
+              <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-xs">
+                👑
               </span>
             )}
             {activePoint.note && (
-              <span className="text-slate-400 truncate max-w-[90px]">· {activePoint.note}</span>
+              <span className="text-slate-400 truncate max-w-[72px]">· {activePoint.note}</span>
             )}
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <span>
-              本场:{' '}
-              <b className={activePoint.amount >= 0 ? 'text-rose-400' : 'text-emerald-400'}>
+              本场{' '}
+              <span
+                className={`font-bold tabular-nums ${
+                  activePoint.amount >= 0 ? 'text-rose-400' : 'text-emerald-400'
+                }`}
+              >
                 {formatSignedAmount(activePoint.amount)}
-              </b>
+              </span>
             </span>
             <span>
-              累计:{' '}
-              <b
-                className={
+              累计{' '}
+              <span
+                className={`font-bold tabular-nums ${
                   activePoint.cumulativeAmount >= 0 ? 'text-amber-300' : 'text-emerald-400'
-                }
+                }`}
               >
                 {formatSignedAmount(activePoint.cumulativeAmount)}
-              </b>
+              </span>
             </span>
           </div>
         </div>
       )}
 
-      <div className="relative w-full overflow-hidden bg-slate-50/80 rounded-xl border border-slate-100 p-1">
+      <div className="relative w-full overflow-hidden bg-[#faf9f6] rounded-2xl border border-slate-200/70 p-1.5">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${width} ${height}`}
@@ -194,7 +207,7 @@ export function TrendChart({ data }: TrendChartProps) {
           role="img"
           aria-label="资金累计盈亏走势曲线，可左右拖动查看每场"
           onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
+            e.currentTarget.setPointerCapture?.(e.pointerId);
             selectNearest(e.clientX);
           }}
           onPointerMove={(e) => {
@@ -286,14 +299,39 @@ export function TrendChart({ data }: TrendChartProps) {
             strokeLinejoin="round"
           />
 
+          {/* 选中点纵向十字准星虚线 */}
+          {activeCoord && (
+            <line
+              x1={activeCoord.cx}
+              y1={PAD_TOP}
+              x2={activeCoord.cx}
+              y2={CHART_HEIGHT - PAD_BOTTOM}
+              stroke="#d97706"
+              strokeOpacity="0.45"
+              strokeDasharray="3 3"
+              strokeWidth="1"
+            />
+          )}
+
           {/* 数据点：长序列只保留大赢家与当前选中点，避免 DOM 过密 */}
           {data.map((pt, idx) => {
             const { cx, cy } = coords[idx];
-            const isSelected = (selectedIdx ?? data.length - 1) === idx;
+            const isSelected = activeIdx === idx;
             if (dense && !pt.isBigWinner && !isSelected) return null;
             return (
               <g key={pt.gameId} className="cursor-pointer" onClick={() => setSelectedIdx(idx)}>
                 <circle cx={cx} cy={cy} r={16} fill="transparent" />
+                {isSelected && (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={9}
+                    fill={
+                      pt.isBigWinner ? '#f59e0b' : pt.cumulativeAmount >= 0 ? '#dc2626' : '#059669'
+                    }
+                    fillOpacity="0.18"
+                  />
+                )}
                 <circle
                   cx={cx}
                   cy={cy}

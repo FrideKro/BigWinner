@@ -43,26 +43,29 @@ export function ConfirmDialog({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50" onClick={() => !busy && onCancel()} />
+    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-3 sm:p-4">
+      <div
+        className="absolute inset-0 bg-slate-950/50 backdrop-blur-[2px] animate-fade-in"
+        onClick={() => !busy && onCancel()}
+      />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         tabIndex={-1}
-        className="relative w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl outline-none pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        className="relative w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl border border-slate-100 outline-none mb-[env(safe-area-inset-bottom)] sm:mb-0 animate-pop-in"
       >
         <h2 id="confirm-dialog-title" className="text-base font-medium text-slate-900">
           {title}
         </h2>
         <div className="mt-2 text-sm leading-relaxed text-slate-600">{message}</div>
-        <div className="mt-5 flex gap-2">
+        <div className="mt-5 flex gap-2.5">
           <button
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="min-h-11 flex-1 rounded-xl bg-slate-100 text-sm font-medium text-slate-600 disabled:opacity-50"
+            className="min-h-11 flex-1 rounded-2xl bg-slate-100 text-sm font-medium text-slate-700 hover:bg-slate-200/80 active:scale-[0.98] transition disabled:opacity-50 cursor-pointer"
           >
             {cancelText}
           </button>
@@ -70,8 +73,8 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className={`min-h-11 flex-1 rounded-xl text-sm font-medium text-white disabled:opacity-50 ${
-              danger ? 'bg-rose-600' : 'bg-slate-900'
+            className={`min-h-11 flex-1 rounded-2xl text-sm font-medium text-white active:scale-[0.98] transition disabled:opacity-50 cursor-pointer ${
+              danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-slate-900 hover:bg-slate-800'
             }`}
           >
             {busy ? '处理中…' : confirmText}

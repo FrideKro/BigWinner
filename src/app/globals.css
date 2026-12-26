@@ -7,12 +7,30 @@
 }
 
 body {
-  background-color: #f1f5f9;
+  background-color: #e8ebf0;
   color: #0f172a;
   font-family:
     -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
     'Helvetica Neue', Arial, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* 消除移动端点击延迟与微信内置浏览器长按选词干扰 */
+button,
+a,
+[role='button'],
+[role='switch'] {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 独立应用（PWA）全屏模式下抑制顶底橡皮筋回弹 */
+@media (display-mode: standalone) {
+  body {
+    overscroll-behavior-y: none;
+  }
 }
 
 /* 隐藏数字输入框默认上下箭头 */
@@ -35,9 +53,24 @@ input[type='number'] {
     display: none;
   }
 
+  /* 安全区便捷类 */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
   /* 记账弹窗自下而上的入场动画 */
   .animate-slide-up {
-    animation: slide-up 0.22s ease-out;
+    animation: slide-up 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  /* 柔和流光骨架屏 */
+  .skeleton-shimmer {
+    background: linear-gradient(90deg, #edece8 25%, #f7f6f2 50%, #edece8 75%);
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.5s ease-in-out infinite;
   }
 }
 
@@ -52,8 +85,22 @@ input[type='number'] {
   }
 }
 
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
 /* 尊重系统"减弱动态效果"设置 */
 @media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer {
+    background: #eae9e4;
+    animation: none;
+  }
+
   *,
   ::before,
   ::after {

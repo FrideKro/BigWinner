@@ -1,7 +1,11 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { isSiteHidden } from '@/app/api/_lib/shared';
 
 export const dynamic = 'force-dynamic';
+
+export const viewport: Viewport = {
+  themeColor: '#020617',
+};
 
 export async function generateMetadata(): Promise<Metadata> {
   let hideSite = false;

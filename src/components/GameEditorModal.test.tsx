@@ -166,4 +166,54 @@ describe('GameEditorModal', () => {
     expect(await screen.findByText('同一场次不能重复选择同一名玩家')).toBeInTheDocument();
     expect(onSaved).not.toHaveBeenCalled();
   });
+
+  it('聚焦金额框唤起内置数字键盘，支持输入、退格、切换输赢、下一位与一键配平', async () => {
+    const fetchMock = stubFetch({ ok: true, body: { id: 12 } });
+    const user = userEvent.setup();
+    const { onSaved } = renderModal();
+
+    const amountInputs = screen.getAllByPlaceholderText('金额');
+    await user.click(amountInputs[0]);
+
+    const keypad = screen.getByRole('region', { name: '数字输入键盘' });
+    expect(keypad).toBeInTheDocument();
+
+    // 张三输入 205 -> 退格 -> 20 -> 0 -> 200
+    await user.click(screen.getByRole('button', { name: '2' }));
+    await user.click(screen.getByRole('button', { name: '0' }));
+    await user.click(screen.getByRole('button', { name: '5' }));
+    await user.click(screen.getByRole('button', { name: '退格' }));
+    await user.click(screen.getByRole('button', { name: '0' }));
+    expect(amountInputs[0]).toHaveValue('200');
+
+    // 下一位 -> 李四，填 0
+    await user.click(screen.getByRole('button', { name: '下一位' }));
+    await user.click(screen.getByRole('button', { name: '0' }));
+    expect(amountInputs[1]).toHaveValue('0');
+
+    // 下一位 -> 王五，填 0
+    await user.click(screen.getByRole('button', { name: '下一位' }));
+    await user.click(screen.getByRole('button', { name: '0' }));
+
+    // 下一位 -> 赵六，点「配平此人」应自动算为 -300
+    await user.click(screen.getByRole('button', { name: '下一位' }));
+    await user.click(screen.getByRole('button', { name: '配平此人' }));
+    expect(amountInputs[3]).toHaveValue('300');
+
+    // 收起键盘后校验已配平并保存
+    await user.click(screen.getByRole('button', { name: '配平完成' }));
+    expect(screen.queryByRole('region', { name: '数字输入键盘' })).not.toBeInTheDocument();
+    expect(screen.getByText('账目已配平 ✓')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '确认记账' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const [, saveInit] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit | undefined];
+    const payload = JSON.parse(String(saveInit?.body));
+    expect(payload.records).toEqual([
+      { userId: 1, amount: 200 },
+      { userId: 2, amount: 0 },
+      { userId: 3, amount: 0 },
+      { userId: 4, amount: -300 },
+    ]);
+  });
 });

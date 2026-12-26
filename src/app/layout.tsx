@@ -16,7 +16,7 @@ const FULL_METADATA: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
     title: '大赢家',
   },
 };
@@ -51,12 +51,15 @@ export async function generateMetadata(): Promise<Metadata> {
   return stealth ? STEALTH_METADATA : FULL_METADATA;
 }
 
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  viewportFit: 'cover',
-  themeColor: '#111827',
-};
+export async function generateViewport(): Promise<Viewport> {
+  const { stealth } = await resolveStealthState();
+  return {
+    width: 'device-width',
+    initialScale: 1,
+    viewportFit: 'cover',
+    themeColor: stealth ? '#020617' : '#f6f5f2',
+  };
+}
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const { hideSite, stealth } = await resolveStealthState();
@@ -64,7 +67,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="zh-CN">
       <head>{!stealth && <meta name="mobile-web-app-capable" content="yes" />}</head>
-      <body className="antialiased min-h-screen bg-slate-200">
+      <body className="antialiased min-h-dvh bg-[#e8ebf0] selection:bg-amber-200/60">
         <AppShell initialHideSite={hideSite} initialStealth={stealth}>
           {children}
         </AppShell>

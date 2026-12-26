@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { currentShanghaiDate } from '@/lib/gameLogic';
+import { SegmentedControl } from './SegmentedControl';
 
 // 时间周期筛选值：固定周期（全部/本年/本月）或自定义日期区间（上海时区自然日，含结束当天）
 export type PeriodFilterValue =
@@ -11,10 +12,10 @@ export type PeriodFilterValue =
   | { kind: 'range'; from: string; to: string };
 
 const OPTIONS = [
-  { kind: 'all', label: '全部' },
-  { kind: 'year', label: '本年' },
-  { kind: 'month', label: '本月' },
-  { kind: 'range', label: '自定义' },
+  { value: 'all', label: '全部' },
+  { value: 'year', label: '本年' },
+  { value: 'month', label: '本月' },
+  { value: 'range', label: '自定义' },
 ] as const;
 
 /** 筛选值 → API 查询参数片段（period=... 或 from=...&to=...），由各页面拼进请求 URL */
@@ -94,44 +95,40 @@ export function PeriodFilterBar({ value, onChange }: PeriodFilterBarProps) {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-1 p-1 bg-slate-200/80 rounded-2xl">
-        {OPTIONS.map((item) => {
-          const selected = isRange ? item.kind === 'range' : value.kind === item.kind;
-          return (
-            <button
-              key={item.kind}
-              type="button"
-              onClick={() => selectKind(item.kind)}
-              aria-pressed={selected}
-              className={`flex-1 min-h-10 py-1.5 text-sm font-medium rounded-xl transition ${
-                selected
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedControl
+        options={OPTIONS}
+        value={isRange ? 'range' : value.kind}
+        onChange={selectKind}
+        ariaLabel="时间周期筛选"
+      />
       {value.kind === 'range' && (
-        <div className="grid grid-cols-2 gap-2">
-          <input
-            type="date"
-            value={value.from}
-            max={value.to}
-            onChange={(e) => changeRange('from', e.target.value)}
-            aria-label="开始日期"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-          />
-          <input
-            type="date"
-            value={value.to}
-            min={value.from}
-            onChange={(e) => changeRange('to', e.target.value)}
-            aria-label="结束日期"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-400"
-          />
+        <div className="grid grid-cols-2 gap-2 animate-pop-in">
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+              起
+            </span>
+            <input
+              type="date"
+              value={value.from}
+              max={value.to}
+              onChange={(e) => changeRange('from', e.target.value)}
+              aria-label="开始日期"
+              className="w-full pl-8 pr-2.5 py-2.5 rounded-2xl border border-slate-200/80 text-base bg-white shadow-card focus:outline-none focus:ring-2 focus:ring-amber-400"
+            />
+          </div>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+              止
+            </span>
+            <input
+              type="date"
+              value={value.to}
+              min={value.from}
+              onChange={(e) => changeRange('to', e.target.value)}
+              aria-label="结束日期"
+              className="w-full pl-8 pr-2.5 py-2.5 rounded-2xl border border-slate-200/80 text-base bg-white shadow-card focus:outline-none focus:ring-2 focus:ring-amber-400"
+            />
+          </div>
         </div>
       )}
     </div>
